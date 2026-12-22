@@ -9,7 +9,7 @@ public interface ICompanyLookup
     Task<CompanyInfo?> FindAsync(string code, CancellationToken ct);
 }
 
-public sealed record PartyInfo(string Code, string NameEn, string NameAr, bool IsCustomer, bool IsActive, int Version);
+public sealed record PartyInfo(string Code, string NameEn, string NameAr, bool IsCustomer, bool IsActive, int Version, decimal? CreditLimit = null);
 
 public interface IPartyLookup
 {
@@ -19,6 +19,16 @@ public interface IPartyLookup
 }
 
 public sealed class MasterDataUnavailableException(string message, Exception? inner = null) : Exception(message, inner);
+
+/// <summary>What a customer still owes, from Finance (read as the caller: Finance decides who may see it).</summary>
+public interface IReceivables
+{
+    /// <summary>The open amount of the customer's posted invoices, after credit notes and receipts.</summary>
+    /// <exception cref="FinanceUnavailableException">Finance could not be asked, or the caller may not see it.</exception>
+    Task<decimal> OpenBalanceAsync(string company, string customer, CancellationToken ct);
+}
+
+public sealed class FinanceUnavailableException(string message, Exception? inner = null) : Exception(message, inner);
 
 /// <summary>The items MasterData has, read as the caller, to bring in the ones this module has not heard of.</summary>
 public interface IItemSource

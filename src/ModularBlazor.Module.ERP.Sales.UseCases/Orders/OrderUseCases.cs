@@ -11,9 +11,9 @@ using ModularBlazor.Module.ERP.Sales.UseCases.Pricing;
 namespace ModularBlazor.Module.ERP.Sales.UseCases.Orders;
 
 public sealed record OrderLineDto(
-    int LineNumber, string ItemCode, string? Description, decimal Quantity, decimal UnitPrice, decimal? ListPrice, string? OverrideReason, decimal Total, decimal DeliveredQuantity)
+    int LineNumber, string ItemCode, string? Description, decimal Quantity, decimal UnitPrice, decimal? ListPrice, string? OverrideReason, decimal Total, decimal DeliveredQuantity, decimal InvoicedQuantity)
 {
-    public static OrderLineDto From(SalesOrderLine l) => new(l.LineNumber, l.ItemCode, l.Description, l.Quantity, l.UnitPrice, l.ListPrice, l.OverrideReason, l.Total, l.DeliveredQuantity);
+    public static OrderLineDto From(SalesOrderLine l) => new(l.LineNumber, l.ItemCode, l.Description, l.Quantity, l.UnitPrice, l.ListPrice, l.OverrideReason, l.Total, l.DeliveredQuantity, l.InvoicedQuantity);
 }
 
 public sealed record OrderSummaryDto(
@@ -187,13 +187,18 @@ public sealed class SubmitOrderHandler(
 public sealed record ApproveOrderCommand(string Company, int Id, int Version) : ICommand<Result<OrderDto>>;
 
 public sealed class ApproveOrderHandler(
-    IRepository<SalesOrder> orders, IReadRepository<ApprovalLimit> limits, IReadRepository<SalesSettings> settings, IAccessScopes access,
+    IRepository<SalesOrder> orders, IReadRepository<ApprovalLimit> limits, IReadRepository<SalesSettings> settings, CreditCheck credit, IAccessScopes access,
     IIntegrationEvents events, TimeProvider clock)
     : ICommandHandler<ApproveOrderCommand, Result<OrderDto>>
 {
     public async ValueTask<Result<OrderDto>> Handle(ApproveOrderCommand command, CancellationToken ct)
     {
         var company = command.Company.Trim().ToUpperInvariant();
+        // The credit limit is checked on an order that could be approved; the order's own rules then speak for the rest.
+        if (await orders.FirstOrDefaultAsync(new SalesOrderSpec(company, command.Id), ct) is { Status: OrderStatus.Submitted } submitted && submitted.Version == command.Version
+            && await credit.CheckAsync(submitted, ct) is { IsSuccess: false } refused)
+            return refused.Status == ResultStatus.Unavailable ? Result<OrderDto>.Unavailable(refused.Errors.ToArray()) : Result<OrderDto>.Conflict(refused.Errors.ToArray());
+
         var user = access.UserId ?? "";
         var own = await limits.FirstOrDefaultAsync(new ApprovalLimitOfUserSpec(company, user), ct);
         var limit = own is not null ? own.Limit : (await settings.FirstOrDefaultAsync(new SalesSettingsSpec(company), ct))?.DefaultApprovalLimit;
@@ -255,7 +260,7 @@ internal static class OrderEvents
         events.Publish(
             SalesEvents.OrderChanged,
             new OrderChanged(o.CompanyCode, o.Number, o.Revision, o.Status.ToString(), o.CustomerCode, o.Currency, o.OrderDate, o.PromisedDate, o.Total,
-                [.. o.Lines.OrderBy(l => l.LineNumber).Select(l => new OrderLineChanged(l.LineNumber, l.ItemCode, l.Description, l.Quantity, l.UnitPrice, l.DeliveredQuantity))],
+                [.. o.Lines.OrderBy(l => l.LineNumber).Select(l => new OrderLineChanged(l.LineNumber, l.ItemCode, l.Description, l.Quantity, l.UnitPrice, l.DeliveredQuantity, l.InvoicedQuantity))],
                 o.Version),
             $"order:{o.CompanyCode}:{o.Number}");
     }

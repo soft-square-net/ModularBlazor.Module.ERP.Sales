@@ -21,6 +21,7 @@ public static class ServiceConfigs
         services.AddScoped<CompanyDirectory>();
         services.AddScoped<CustomerDirectory>();
         services.AddScoped<PriceBook>();
+        services.AddScoped<CreditCheck>();
         services.TryAddSingleton(TimeProvider.System);
 
         // Integration event handlers, by pattern; the same patterns are the manifest's Subscriptions.
@@ -28,6 +29,7 @@ public static class ServiceConfigs
         services.AddIntegrationHandler<PartyChangedHandler>(SalesEvents.PartyChanged);
         services.AddIntegrationHandler<ItemChangedHandler>(SalesEvents.ItemChanged);
         services.AddIntegrationHandler<OrderDeliveryHandler>(SalesEvents.OrderDelivery);
+        services.AddIntegrationHandler<OrderInvoicedHandler>(SalesEvents.OrderInvoiced);
 
         services.AddMediatorSourceGen();
         return services;

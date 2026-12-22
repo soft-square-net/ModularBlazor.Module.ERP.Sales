@@ -237,6 +237,7 @@
         columns.Add(new() { Key = "listPrice", Title = L["List price"], Type = DocumentColumnType.Number, Decimals = 6 });
         columns.Add(new() { Key = "total", Title = L["Line total"], Type = DocumentColumnType.Number, Decimals = 2 });
         columns.Add(new() { Key = "delivered", Title = L["Delivered"], Type = DocumentColumnType.Number, Decimals = 4 });
+        columns.Add(new() { Key = "invoiced", Title = L["Invoiced"], Type = DocumentColumnType.Number, Decimals = 4 });
       }
       return columns;
     }
@@ -356,7 +357,8 @@
       .With("reason", l.OverrideReason)
       .With("listPrice", l.ListPrice?.ToString("0.######", CultureInfo.InvariantCulture))
       .With("total", l.Total.ToString("0.##", CultureInfo.InvariantCulture))
-      .With("delivered", l.DeliveredQuantity.ToString("0.####", CultureInfo.InvariantCulture));
+      .With("delivered", l.DeliveredQuantity.ToString("0.####", CultureInfo.InvariantCulture))
+      .With("invoiced", l.InvoicedQuantity.ToString("0.####", CultureInfo.InvariantCulture));
 
   /// <summary>A row that came from the order keeps its line number (so it stays the same line when saved); a new row has none.</summary>
   private List<SalesLineInput> ToInput(IEnumerable<DocumentLine> rows) =>

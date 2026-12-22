@@ -34,6 +34,7 @@ public sealed partial class OrderFlowTests(PostgreSqlDatabase database) : IClass
         context.Add(CompanyCopy.Create("HQ", "HQ", "HQ", "EGP", true, 1));
         context.Add(PartyCopy.Create("CUS1", "Client", "عميل", true, true, 1));
         context.Add(PartyCopy.Create("CUS2", "Idle Co", "خاملة", true, false, 1));
+        context.Add(PartyCopy.Create("LIM1", "Limited", "محدود", true, true, 1, 1000m));
         context.Add(PartyCopy.Create("SUP1", "Paper Co", "شركة الورق", false, true, 1));
         context.Add(ItemCopy.Create("PEN", "Pen", "قلم", "PCS", true, Tracking.None, null, true, 1));
         context.Add(ItemCopy.Create("INK", "Ink", "حبر", "PCS", true, Tracking.None, null, true, 1));
@@ -41,7 +42,7 @@ public sealed partial class OrderFlowTests(PostgreSqlDatabase database) : IClass
         await context.SaveChangesAsync(Ct);
     }
 
-    private sealed class Orders(SalesDbContext context, string user)
+    private sealed class Orders(SalesDbContext context, string user, IReceivables? receivables = null)
     {
         public NoEvents Events { get; } = new();
         private CompanyDirectory Companies => new(new EfRepository<CompanyCopy>(context), new NoCompanies());
@@ -54,7 +55,7 @@ public sealed partial class OrderFlowTests(PostgreSqlDatabase database) : IClass
         public SubmitOrderHandler Submit => new(new EfRepository<SalesOrder>(context), Customers, new EfRepository<ItemCopy>(context), new SalesNumbers(context),
             new Transactions(context), Events, TimeProvider.System);
         public ApproveOrderHandler Approve => new(new EfRepository<SalesOrder>(context), new EfRepository<ApprovalLimit>(context), new EfRepository<SalesSettings>(context),
-            new Caller(user), Events, TimeProvider.System);
+            new CreditCheck(new EfRepository<PartyCopy>(context), new EfRepository<SalesOrder>(context), receivables ?? new FakeReceivables(0m)), new Caller(user), Events, TimeProvider.System);
         public ReturnOrderHandler Return => new(new EfRepository<SalesOrder>(context), Events);
         public ReviseOrderHandler Revise => new(new EfRepository<SalesOrder>(context), Events);
         public CancelOrderHandler Cancel => new(new EfRepository<SalesOrder>(context), Events);
@@ -85,10 +86,10 @@ public sealed partial class OrderFlowTests(PostgreSqlDatabase database) : IClass
         return made.Value;
     }
 
-    private async Task<Result<OrderDto>> StepAsync(string tenant, OrderDto order, string step, string user = "mona", string? reason = null)
+    private async Task<Result<OrderDto>> StepAsync(string tenant, OrderDto order, string step, string user = "mona", string? reason = null, IReceivables? receivables = null)
     {
         await using var context = database.For(tenant);
-        var orders = new Orders(context, user);
+        var orders = new Orders(context, user, receivables);
         return step switch
         {
             "submit" => await orders.Submit.Handle(new SubmitOrderCommand("HQ", order.Id, order.Version), Ct),
@@ -351,6 +352,18 @@ public sealed partial class OrderFlowTests(PostgreSqlDatabase database) : IClass
         public Task<IReadOnlyList<string>> ScopesAsync(string permission, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<string>>([]);
         public Task<IReadOnlyCollection<string>> PermissionsAsync(CancellationToken ct = default) => Task.FromResult<IReadOnlyCollection<string>>([]);
         public Task<bool> UserHasPermissionAsync(string userId, string permission, IReadOnlyCollection<string>? resourceScopes = null, CancellationToken ct = default) => Task.FromResult(true);
+    }
+
+    /// <summary>What Finance would say a customer owes (or that it cannot be reached); counts the times it was asked.</summary>
+    private sealed class FakeReceivables(decimal open, bool down = false) : IReceivables
+    {
+        public int Asked { get; private set; }
+
+        public Task<decimal> OpenBalanceAsync(string company, string customer, CancellationToken ct)
+        {
+            Asked++;
+            return down ? throw new FinanceUnavailableException("Finance is down.") : Task.FromResult(open);
+        }
     }
 
     public sealed class NoEvents : IIntegrationEvents

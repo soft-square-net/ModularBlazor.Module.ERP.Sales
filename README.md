@@ -66,7 +66,7 @@ back; never held while acting as another user), `erp-sales.quotations.read` and 
   goes through submit and approval again. **Cancel** and **Close** end an order.
 - Every change after the first submission publishes `erp-sales.order-changed.v1` (the whole order, with its lines),
   for the modules that deliver and invoice it.
-- **Not yet:** no check of the customer's credit and no invoice (the next slices).
+- **Credit limit and invoicing** are below (*Invoicing* and *Credit limit*).
 
 ## Delivery
 
@@ -81,6 +81,32 @@ Goods are delivered in **Inventory**: an issue that names the order (see its REA
   item, and its quantity is not cut below what went out; a delivery during a revision still counts against the last approved
   lines and raises a quantity that was cut below it.
 - Stock availability is checked by Inventory when it posts the delivery; the order screen does not warn.
+
+## Invoicing
+
+Invoices are written in **Finance** (the invoice screen lets you pick the order and adds what was delivered and not yet
+invoiced, at the order's price; see Finance's README). Sales follows what was invoiced.
+
+- Finance publishes `erp-finance.order-invoiced.v1` for each posted invoice; Sales records each invoice **once**, adds the
+  quantity to the line's **invoiced** quantity (never more than was delivered: Finance checks), publishes the order again
+  and shows it on the order screen. Invoicing does not move the status; the status follows the goods.
+- Goods that were invoiced are not taken back by reversing the delivery in Inventory until a credit note covers them
+  (Inventory refuses, from the invoiced quantity the order event carries).
+
+## Credit limit
+
+A customer's **credit limit** is set in MasterData, on the party (empty: no limit); Sales keeps it on its copy of the
+customer. When an order is **approved**, Sales refuses it if the customer would owe more than the limit: what Finance
+shows open on their posted invoices (asked as the caller, `GET /api/erp-finance/sales-orders/{company}/customers/{customer}/balance`),
+plus what their **other approved orders** may still add (approved: all not yet invoiced; closed: delivered and not yet
+invoiced), plus **this order's** not yet invoiced value, tax not counted. A customer without a limit is not checked and
+Finance is not asked.
+
+- The refusal says what makes up the amount. It is lifted by raising the limit in MasterData or by the customer paying.
+  There is no override by the approver.
+- When the customer has a limit and Finance cannot be reached, or the approver may not read customer invoices
+  (`erp-finance.sales.read`), the order is **not approved** and the message says why.
+- The limit is in the company's currency; orders are in it too. Orders that are being revised are not counted until they are approved again.
 
 ## Settings
 
@@ -113,8 +139,8 @@ with `erp-sales.items.sync` calls `POST /items/sync`.
 | `GET /items?search=&stockableOnly=&page=&pageSize=` | `erp-sales.items.read` |
 | `POST /items/sync` | `erp-sales.items.sync` |
 
-It publishes `erp-sales.order-changed.v1` (its lines carry the delivered quantity) and `.settings-changed.v1`. It handles
-`erp-masterdata.company-changed.v1`, `.item-changed.v1`, `.party-changed.v1` and `erp-inventory.order-delivery.v1`.
+It publishes `erp-sales.order-changed.v1` (its lines carry the delivered and invoiced quantities) and `.settings-changed.v1`. It handles
+`erp-masterdata.company-changed.v1`, `.item-changed.v1`, `.party-changed.v1`, `erp-inventory.order-delivery.v1` and `erp-finance.order-invoiced.v1`.
 
 ## MasterData
 

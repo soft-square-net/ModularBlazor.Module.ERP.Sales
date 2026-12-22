@@ -73,6 +73,9 @@ public sealed class SalesOrderLine
     /// <summary>What Inventory has delivered on this line (a delivery adds, its reversal takes back).</summary>
     public decimal DeliveredQuantity { get; private set; }
 
+    /// <summary>What Finance has invoiced on this line (posted invoices; never more than was delivered).</summary>
+    public decimal InvoicedQuantity { get; private set; }
+
     public decimal Total => Rules.Money(Quantity * UnitPrice);
 
     /// <summary>What is still to deliver; never below zero.</summary>
@@ -84,6 +87,21 @@ public sealed class SalesOrderLine
     internal void RaiseQuantity(decimal quantity) => Quantity = quantity;
 
     internal void Deliver(decimal quantity) => DeliveredQuantity = Math.Max(DeliveredQuantity + quantity, 0m);
+
+    internal void Invoice(decimal quantity) => InvoicedQuantity = Math.Max(InvoicedQuantity + quantity, 0m);
+}
+
+/// <summary>One posted invoice's quantity on one line of an order.</summary>
+public sealed class OrderInvoice
+{
+    private OrderInvoice() { } // EF Core
+
+    internal OrderInvoice(string invoiceNumber, int lineNumber, decimal quantity) => (InvoiceNumber, LineNumber, Quantity) = (invoiceNumber, lineNumber, quantity);
+
+    public int Id { get; private set; }
+    public string InvoiceNumber { get; private set; } = "";
+    public int LineNumber { get; private set; }
+    public decimal Quantity { get; private set; }
 }
 
 /// <summary>One delivery document's quantity on one line of an order.</summary>
@@ -115,6 +133,7 @@ public sealed class SalesOrder : AggregateRoot<int>, ITenantOwned
 
     private readonly List<SalesOrderLine> _lines = [];
     private readonly List<OrderDelivery> _deliveries = [];
+    private readonly List<OrderInvoice> _invoices = [];
 
     private SalesOrder() { } // EF Core
 
@@ -160,6 +179,7 @@ public sealed class SalesOrder : AggregateRoot<int>, ITenantOwned
 
     /// <summary>The delivery documents recorded, so a message that arrives twice counts once.</summary>
     public IReadOnlyList<OrderDelivery> Deliveries => _deliveries;
+    public IReadOnlyList<OrderInvoice> Invoices => _invoices;
 
     public decimal Total => Rules.Money(_lines.Sum(l => l.Total));
 
@@ -288,6 +308,45 @@ public sealed class SalesOrder : AggregateRoot<int>, ITenantOwned
         return true;
     }
 
+    /// <summary>
+    /// What this order may still add to what the customer owes: an approved order, everything not yet invoiced; a closed one, what
+    /// was delivered and not yet invoiced; any other, nothing (it is not a commitment yet). Counted against the credit limit.
+    /// </summary>
+    public decimal Uninvoiced => Status switch
+    {
+        OrderStatus.Approved => Rules.Money(_lines.Sum(l => Math.Max(l.Quantity - l.InvoicedQuantity, 0m) * l.UnitPrice)),
+        OrderStatus.Closed => Rules.Money(_lines.Sum(l => Math.Max(l.DeliveredQuantity - l.InvoicedQuantity, 0m) * l.UnitPrice)),
+        _ => 0m
+    };
+
+    /// <summary>The same, for an order that is being approved now: everything not yet invoiced.</summary>
+    public decimal ToCommit => Rules.Money(_lines.Sum(l => Math.Max(l.Quantity - l.InvoicedQuantity, 0m) * l.UnitPrice));
+
+    /// <summary>Some goods have been invoiced.</summary>
+    public bool IsInvoicing => _lines.Any(l => l.InvoicedQuantity > 0);
+
+    public sealed record InvoicedLine(int LineNumber, decimal Quantity);
+
+    /// <summary>
+    /// Finance posted an invoice for delivered goods of this order. Finance checked the quantities against what was delivered, so this
+    /// never refuses. The same invoice is recorded once; the status does not move (it follows the goods).
+    /// </summary>
+    /// <returns>False when this invoice was recorded already, or names no line of the order.</returns>
+    public bool ApplyInvoice(string invoiceNumber, IReadOnlyList<InvoicedLine> invoiced)
+    {
+        if (_invoices.Any(i => i.InvoiceNumber == invoiceNumber)) return false;
+        var any = false;
+        foreach (var i in invoiced)
+        {
+            if (_lines.FirstOrDefault(l => l.LineNumber == i.LineNumber) is not { } line) continue;
+            line.Invoice(i.Quantity);
+            _invoices.Add(new OrderInvoice(invoiceNumber, i.LineNumber, i.Quantity));
+            any = true;
+        }
+        if (any) Version++;
+        return any;
+    }
+
     private void RequireStatus(string what, params OrderStatus[] allowed)
     {
         if (!allowed.Contains(Status))
@@ -376,6 +435,15 @@ public sealed class SalesOrderSpec : SingleResultSpecification<SalesOrder>
 public sealed class SalesOrderByNumberSpec : SingleResultSpecification<SalesOrder>
 {
     public SalesOrderByNumberSpec(string companyCode, string number) => Query.Where(o => o.CompanyCode == companyCode && o.Number == number);
+}
+
+/// <summary>The customer's approved and closed orders other than <paramref name="exceptId"/>, untracked: what they may still owe for.</summary>
+public sealed class CommittedOrdersSpec : Specification<SalesOrder>
+{
+    public CommittedOrdersSpec(string companyCode, string customerCode, int exceptId) =>
+        Query.Where(o => o.CompanyCode == companyCode && o.CustomerCode == customerCode && o.Id != exceptId
+                         && (o.Status == OrderStatus.Approved || o.Status == OrderStatus.Closed))
+            .AsNoTracking();
 }
 
 public sealed class SalesOrderPageSpec : Specification<SalesOrder>

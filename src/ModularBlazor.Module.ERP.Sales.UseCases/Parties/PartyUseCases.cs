@@ -39,7 +39,7 @@ public sealed class CustomerDirectory(IRepository<PartyCopy> copies, IPartyLooku
         {
             if (await masterData.FindAsync(code, ct) is not { } party)
                 return Result<PartyCopy>.NotFound($"There is no customer {code}.");
-            return await copies.AddAsync(PartyCopy.Create(party.Code, party.NameEn, party.NameAr, party.IsCustomer, party.IsActive, party.Version), ct);
+            return await copies.AddAsync(PartyCopy.Create(party.Code, party.NameEn, party.NameAr, party.IsCustomer, party.IsActive, party.Version, party.CreditLimit), ct);
         }
         catch (MasterDataUnavailableException)
         {
@@ -51,7 +51,7 @@ public sealed class CustomerDirectory(IRepository<PartyCopy> copies, IPartyLooku
 /// <summary>This module's copy of what it reads from <c>erp-masterdata.party-changed.v1</c>.</summary>
 public sealed record PartyChanged(
     string Code, string NameEn, string NameAr, bool IsCustomer, bool IsSupplier, string? TaxRegistrationNumber, string Country,
-    string? PaymentTermCode, bool IsActive, int Version);
+    string? PaymentTermCode, bool IsActive, int Version, decimal? CreditLimit = null);
 
 /// <summary>Keeps a party, new or changed. The platform saves with the inbox row, so it never saves.</summary>
 public sealed class PartyChangedHandler(IRepository<PartyCopy> copies) : IIntegrationEventHandler
@@ -60,8 +60,8 @@ public sealed class PartyChangedHandler(IRepository<PartyCopy> copies) : IIntegr
     {
         var party = envelope.DataAs<PartyChanged>();
         if (await copies.FirstOrDefaultAsync(new PartyCopyByCodeSpec(party.Code), ct) is { } copy)
-            copy.Apply(party.NameEn, party.NameAr, party.IsCustomer, party.IsActive, party.Version);
+            copy.Apply(party.NameEn, party.NameAr, party.IsCustomer, party.IsActive, party.Version, party.CreditLimit);
         else
-            await copies.AddAsync(PartyCopy.Create(party.Code, party.NameEn, party.NameAr, party.IsCustomer, party.IsActive, party.Version), ct);
+            await copies.AddAsync(PartyCopy.Create(party.Code, party.NameEn, party.NameAr, party.IsCustomer, party.IsActive, party.Version, party.CreditLimit), ct);
     }
 }

@@ -16,16 +16,20 @@ public sealed class PartyCopy : AggregateRoot<int>, ITenantOwned
     public string NameAr { get; private set; } = "";
     public bool IsCustomer { get; private set; }
     public bool IsActive { get; private set; }
+
+    /// <summary>What the customer may owe at most (MasterData's); null: no limit. Checked when an order is approved.</summary>
+    public decimal? CreditLimit { get; private set; }
+
     public int SourceVersion { get; private set; }
 
-    public static PartyCopy Create(string code, string nameEn, string nameAr, bool isCustomer, bool isActive, int version) =>
-        new() { Code = code, NameEn = nameEn, NameAr = nameAr, IsCustomer = isCustomer, IsActive = isActive, SourceVersion = version };
+    public static PartyCopy Create(string code, string nameEn, string nameAr, bool isCustomer, bool isActive, int version, decimal? creditLimit = null) =>
+        new() { Code = code, NameEn = nameEn, NameAr = nameAr, IsCustomer = isCustomer, IsActive = isActive, SourceVersion = version, CreditLimit = creditLimit };
 
     /// <summary>Events can arrive out of order: an older version changes nothing.</summary>
-    public void Apply(string nameEn, string nameAr, bool isCustomer, bool isActive, int version)
+    public void Apply(string nameEn, string nameAr, bool isCustomer, bool isActive, int version, decimal? creditLimit = null)
     {
         if (version <= SourceVersion) return;
-        (NameEn, NameAr, IsCustomer, IsActive, SourceVersion) = (nameEn, nameAr, isCustomer, isActive, version);
+        (NameEn, NameAr, IsCustomer, IsActive, SourceVersion, CreditLimit) = (nameEn, nameAr, isCustomer, isActive, version, creditLimit);
     }
 }
 

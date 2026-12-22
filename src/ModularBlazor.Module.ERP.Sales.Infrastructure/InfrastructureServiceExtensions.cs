@@ -23,6 +23,7 @@ public static class InfrastructureServiceExtensions
         services.AddHttpClient<ICompanyLookup, MasterDataCompanyLookup>();
         services.AddHttpClient<IPartyLookup, MasterDataPartyLookup>();
         services.AddHttpClient<IItemSource, MasterDataItemSource>();
+        services.AddHttpClient<IReceivables, FinanceReceivables>();
         return services;
     }
 }

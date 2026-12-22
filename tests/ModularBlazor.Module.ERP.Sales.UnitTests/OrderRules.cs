@@ -183,6 +183,39 @@ public sealed class OrderRules
         SalesCounter.Format(SalesDocumentTypes.Prefix(SalesDocumentTypes.Order), 2027, 12).ShouldBe("SO-2027-000012");
         SalesCounter.Format(SalesDocumentTypes.Prefix(SalesDocumentTypes.Quotation), 2027, 3).ShouldBe("QT-2027-000003");
     }
+    // ---- Invoicing and what an order may still add to what a customer owes ----
+
+    [Fact]
+    public void AnInvoiceIsRecordedOnceAndDoesNotMoveTheStatus()
+    {
+        var order = Approved(Line("PEN", 10, 5m));
+        order.ApplyDelivery("ISS-1", [Out(1, "PEN", 10)]);
+        var version = order.Version;
+
+        order.ApplyInvoice("INV-1", [new SalesOrder.InvoicedLine(1, 6)]).ShouldBeTrue();
+        order.ApplyInvoice("INV-1", [new SalesOrder.InvoicedLine(1, 6)]).ShouldBeFalse();
+        order.ApplyInvoice("INV-2", [new SalesOrder.InvoicedLine(9, 1)]).ShouldBeFalse(); // no such line
+
+        (order.Lines[0].InvoicedQuantity, order.Version, order.Status, order.Invoices.Count, order.IsInvoicing).ShouldBe((6m, version + 1, OrderStatus.Closed, 1, true));
+    }
+
+    [Fact]
+    public void AnApprovedOrderMayStillAddWhatIsNotInvoicedAndAClosedOneWhatWasDeliveredAndNotInvoiced()
+    {
+        var order = Approved(Line("PEN", 10, 5m), Line("INK", 4, 2m)); // 50 + 8
+        order.Uninvoiced.ShouldBe(58m);
+
+        order.ApplyInvoice("INV-1", [new SalesOrder.InvoicedLine(1, 4)]);
+        order.Uninvoiced.ShouldBe(38m);
+
+        order.ApplyDelivery("ISS-1", [Out(1, "PEN", 5)]);
+        order.Close(); // 5 delivered, 4 invoiced: one pen (5) is still to invoice
+        order.Uninvoiced.ShouldBe(5m);
+    }
+
+    [Fact]
+    public void ADraftOrderAddsNothingYet() => Draft(Line("PEN", 10, 5m)).Uninvoiced.ShouldBe(0m);
+
     // ---- Delivery ----
 
     private static SalesOrder.DeliveredLine Out(int line, string item, decimal quantity) => new(line, item, quantity);

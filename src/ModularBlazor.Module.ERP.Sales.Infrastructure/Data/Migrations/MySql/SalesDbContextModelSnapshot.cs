@@ -272,6 +272,10 @@ namespace ModularBlazor.Module.ERP.Sales.Infrastructure.Data.Migrations.MySql
                         .HasMaxLength(30)
                         .HasColumnType("varchar(30)");
 
+                    b.Property<decimal?>("CreditLimit")
+                        .HasPrecision(19, 4)
+                        .HasColumnType("decimal(19,4)");
+
                     b.Property<bool>("IsActive")
                         .HasColumnType("tinyint(1)");
 
@@ -652,6 +656,38 @@ namespace ModularBlazor.Module.ERP.Sales.Infrastructure.Data.Migrations.MySql
                                 .HasForeignKey("SalesOrderId");
                         });
 
+                    b.OwnsMany("ModularBlazor.Module.ERP.Sales.Core.OrderAggregate.OrderInvoice", "Invoices", b1 =>
+                        {
+                            b1.Property<int>("Id")
+                                .ValueGeneratedOnAdd()
+                                .HasColumnType("int");
+
+                            b1.Property<string>("InvoiceNumber")
+                                .IsRequired()
+                                .HasMaxLength(40)
+                                .HasColumnType("varchar(40)");
+
+                            b1.Property<int>("LineNumber")
+                                .HasColumnType("int");
+
+                            b1.Property<decimal>("Quantity")
+                                .HasPrecision(19, 4)
+                                .HasColumnType("decimal(19,4)");
+
+                            b1.Property<int>("SalesOrderId")
+                                .HasColumnType("int");
+
+                            b1.HasKey("Id");
+
+                            b1.HasIndex("SalesOrderId", "InvoiceNumber", "LineNumber")
+                                .IsUnique();
+
+                            b1.ToTable("sales_order_invoices", (string)null);
+
+                            b1.WithOwner()
+                                .HasForeignKey("SalesOrderId");
+                        });
+
                     b.OwnsMany("ModularBlazor.Module.ERP.Sales.Core.OrderAggregate.SalesOrderLine", "Lines", b1 =>
                         {
                             b1.Property<int>("Id")
@@ -665,6 +701,10 @@ namespace ModularBlazor.Module.ERP.Sales.Infrastructure.Data.Migrations.MySql
                             b1.Property<string>("Description")
                                 .HasMaxLength(200)
                                 .HasColumnType("varchar(200)");
+
+                            b1.Property<decimal>("InvoicedQuantity")
+                                .HasPrecision(19, 4)
+                                .HasColumnType("decimal(19,4)");
 
                             b1.Property<string>("ItemCode")
                                 .IsRequired()
@@ -704,6 +744,8 @@ namespace ModularBlazor.Module.ERP.Sales.Infrastructure.Data.Migrations.MySql
                         });
 
                     b.Navigation("Deliveries");
+
+                    b.Navigation("Invoices");
 
                     b.Navigation("Lines");
                 });

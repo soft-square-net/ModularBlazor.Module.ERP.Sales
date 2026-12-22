@@ -1993,7 +1993,8 @@
           "listPrice",
           "overrideReason",
           "total",
-          "deliveredQuantity"
+          "deliveredQuantity",
+          "invoicedQuantity"
         ],
         "type": "object",
         "properties": {
@@ -2036,6 +2037,10 @@
             "format": "double"
           },
           "deliveredQuantity": {
+            "type": "number",
+            "format": "double"
+          },
+          "invoicedQuantity": {
             "type": "number",
             "format": "double"
           }

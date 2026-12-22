@@ -47,6 +47,7 @@ public sealed class PartyCopyConfiguration : IEntityTypeConfiguration<PartyCopy>
         party.Property(p => p.Code).HasMaxLength(PartyCopy.CodeMaxLength);
         party.Property(p => p.NameEn).HasMaxLength(Rules.NameMaxLength);
         party.Property(p => p.NameAr).HasMaxLength(Rules.NameMaxLength);
+        party.Property(p => p.CreditLimit).HasPrecision(19, 4);
         party.HasIndex(p => new { p.TenantId, p.Code }).IsUnique();
     }
 }
@@ -85,6 +86,7 @@ public sealed class SalesOrderConfiguration : IEntityTypeConfiguration<SalesOrde
             line.Property(l => l.UnitPrice).HasPrecision(19, 6);
             line.Property(l => l.ListPrice).HasPrecision(19, 6);
             line.Property(l => l.DeliveredQuantity).HasPrecision(19, 4);
+            line.Property(l => l.InvoicedQuantity).HasPrecision(19, 4);
             line.Property(l => l.OverrideReason).HasMaxLength(LineRules.ReasonMaxLength);
             line.Ignore(l => l.Total);
             line.Ignore(l => l.Remaining);
@@ -92,6 +94,9 @@ public sealed class SalesOrderConfiguration : IEntityTypeConfiguration<SalesOrde
         order.Navigation(o => o.Lines).UsePropertyAccessMode(PropertyAccessMode.Field);
         order.Ignore(o => o.IsDelivering);
         order.Ignore(o => o.IsFullyDelivered);
+        order.Ignore(o => o.IsInvoicing);
+        order.Ignore(o => o.Uninvoiced);
+        order.Ignore(o => o.ToCommit);
         order.OwnsMany(o => o.Deliveries, delivery =>
         {
             delivery.ToTable("sales_order_deliveries");
@@ -102,6 +107,16 @@ public sealed class SalesOrderConfiguration : IEntityTypeConfiguration<SalesOrde
             delivery.HasIndex("SalesOrderId", nameof(OrderDelivery.DocumentNumber), nameof(OrderDelivery.LineNumber)).IsUnique();
         });
         order.Navigation(o => o.Deliveries).UsePropertyAccessMode(PropertyAccessMode.Field);
+        order.OwnsMany(o => o.Invoices, invoice =>
+        {
+            invoice.ToTable("sales_order_invoices");
+            invoice.WithOwner().HasForeignKey("SalesOrderId");
+            invoice.HasKey(i => i.Id);
+            invoice.Property(i => i.InvoiceNumber).HasMaxLength(40);
+            invoice.Property(i => i.Quantity).HasPrecision(19, 4);
+            invoice.HasIndex("SalesOrderId", nameof(OrderInvoice.InvoiceNumber), nameof(OrderInvoice.LineNumber)).IsUnique();
+        });
+        order.Navigation(o => o.Invoices).UsePropertyAccessMode(PropertyAccessMode.Field);
     }
 }
 
