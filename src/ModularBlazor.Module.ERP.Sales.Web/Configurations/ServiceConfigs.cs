@@ -9,6 +9,7 @@ using ModularBlazor.Module.ERP.Sales.UseCases.Items;
 using ModularBlazor.Module.ERP.Sales.UseCases.Orders;
 using ModularBlazor.Module.ERP.Sales.UseCases.Parties;
 using ModularBlazor.Module.ERP.Sales.UseCases.Pricing;
+using ModularBlazor.Module.ERP.Sales.UseCases.Quotations;
 
 namespace ModularBlazor.Module.ERP.Sales.Web.Configurations;
 
@@ -30,6 +31,7 @@ public static class ServiceConfigs
         services.AddIntegrationHandler<ItemChangedHandler>(SalesEvents.ItemChanged);
         services.AddIntegrationHandler<OrderDeliveryHandler>(SalesEvents.OrderDelivery);
         services.AddIntegrationHandler<OrderInvoicedHandler>(SalesEvents.OrderInvoiced);
+        services.AddIntegrationHandler<QuotationRequestedHandler>(SalesEvents.QuotationRequested);
 
         services.AddMediatorSourceGen();
         return services;

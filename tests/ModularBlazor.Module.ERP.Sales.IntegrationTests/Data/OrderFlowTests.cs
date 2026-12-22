@@ -55,7 +55,8 @@ public sealed partial class OrderFlowTests(PostgreSqlDatabase database) : IClass
         public SubmitOrderHandler Submit => new(new EfRepository<SalesOrder>(context), Customers, new EfRepository<ItemCopy>(context), new SalesNumbers(context),
             new Transactions(context), Events, TimeProvider.System);
         public ApproveOrderHandler Approve => new(new EfRepository<SalesOrder>(context), new EfRepository<ApprovalLimit>(context), new EfRepository<SalesSettings>(context),
-            new CreditCheck(new EfRepository<PartyCopy>(context), new EfRepository<SalesOrder>(context), receivables ?? new FakeReceivables(0m)), new Caller(user), Events, TimeProvider.System);
+            new CreditCheck(new EfRepository<PartyCopy>(context), new EfRepository<SalesOrder>(context), receivables ?? new FakeReceivables(0m)), new Caller(user), Events, TimeProvider.System, new EfRepository<Quotation>(context));
+        public QuotationRequestedHandler CrmRequest => new(new EfRepository<Quotation>(context), Companies, Customers, new EfRepository<ItemCopy>(context), Prices, Events, TimeProvider.System);
         public ReturnOrderHandler Return => new(new EfRepository<SalesOrder>(context), Events);
         public ReviseOrderHandler Revise => new(new EfRepository<SalesOrder>(context), Events);
         public CancelOrderHandler Cancel => new(new EfRepository<SalesOrder>(context), Events);

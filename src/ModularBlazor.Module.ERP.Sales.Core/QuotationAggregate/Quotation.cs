@@ -181,6 +181,17 @@ public sealed class QuotationSpec : SingleResultSpecification<Quotation>
     public QuotationSpec(string companyCode, int id) => Query.Where(q => q.CompanyCode == companyCode && q.Id == id);
 }
 
+/// <summary>The quotation another module asked for, found by the reference it was made under (for example "CRM:" and a key).</summary>
+public sealed class QuotationByReferenceSpec : SingleResultSpecification<Quotation>
+{
+    public QuotationByReferenceSpec(string companyCode, string reference) => Query.Where(q => q.CompanyCode == companyCode && q.Reference == reference);
+}
+
+public sealed class QuotationByNumberSpec : SingleResultSpecification<Quotation>
+{
+    public QuotationByNumberSpec(string companyCode, string number) => Query.Where(q => q.CompanyCode == companyCode && q.Number == number);
+}
+
 public sealed class QuotationPageSpec : Specification<Quotation>
 {
     public QuotationPageSpec(string companyCode, QuotationStatus? status, string? customer, int skip, int take) =>

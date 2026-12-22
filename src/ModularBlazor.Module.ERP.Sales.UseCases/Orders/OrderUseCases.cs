@@ -2,6 +2,8 @@ using soft.square.net.WebApi.Contracts.Messaging;
 using ModularBlazor.Module.ERP.Sales.Core.CompanyAggregate;
 using ModularBlazor.Module.ERP.Sales.Core.ItemAggregate;
 using ModularBlazor.Module.ERP.Sales.Core.OrderAggregate;
+using ModularBlazor.Module.ERP.Sales.Core.QuotationAggregate;
+using ModularBlazor.Module.ERP.Sales.UseCases.Quotations;
 using ModularBlazor.Module.ERP.Sales.Core.PartyAggregate;
 using ModularBlazor.Module.ERP.Sales.Core.SettingsAggregate;
 using ModularBlazor.Module.ERP.Sales.UseCases.Companies;
@@ -188,7 +190,7 @@ public sealed record ApproveOrderCommand(string Company, int Id, int Version) : 
 
 public sealed class ApproveOrderHandler(
     IRepository<SalesOrder> orders, IReadRepository<ApprovalLimit> limits, IReadRepository<SalesSettings> settings, CreditCheck credit, IAccessScopes access,
-    IIntegrationEvents events, TimeProvider clock)
+    IIntegrationEvents events, TimeProvider clock, IReadRepository<Quotation> quotations)
     : ICommandHandler<ApproveOrderCommand, Result<OrderDto>>
 {
     public async ValueTask<Result<OrderDto>> Handle(ApproveOrderCommand command, CancellationToken ct)
@@ -202,7 +204,9 @@ public sealed class ApproveOrderHandler(
         var user = access.UserId ?? "";
         var own = await limits.FirstOrDefaultAsync(new ApprovalLimitOfUserSpec(company, user), ct);
         var limit = own is not null ? own.Limit : (await settings.FirstOrDefaultAsync(new SalesSettingsSpec(company), ct))?.DefaultApprovalLimit;
-        return await OrderChange.RunAsync(orders, events, company, command.Id, command.Version, o => o.Approve(user, limit, clock.GetUtcNow()), ct);
+        var approved = await OrderChange.RunAsync(orders, events, company, command.Id, command.Version, o => o.Approve(user, limit, clock.GetUtcNow()), ct);
+        if (approved.IsSuccess) await CrmOrderFollow.PublishIfFromCrmAsync(quotations, events, approved.Value, ct);
+        return approved;
     }
 }
 

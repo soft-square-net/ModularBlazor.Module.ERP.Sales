@@ -20,8 +20,17 @@ public static class SalesEvents
     public const string ItemChanged = "erp-masterdata.item-changed.v1";
     public const string PartyChanged = "erp-masterdata.party-changed.v1";
 
+    /// <summary>CRM asks for a draft quotation for an opportunity (see <see cref="Quotations.QuotationRequested"/>).</summary>
+    public const string QuotationRequested = "erp-crm.quotation-requested.v1";
+
+    /// <summary>Published once for each request: the draft was made, or the reason it was not (see <see cref="Quotations.QuotationAnswered"/>).</summary>
+    public const string QuotationAnswered = "erp-sales.quotation-answered.v1";
+
+    /// <summary>Published when the order made from a requested quotation is approved (see <see cref="Quotations.QuotationOrderApproved"/>). CRM marks the opportunity won.</summary>
+    public const string QuotationOrderApproved = "erp-sales.quotation-order-approved.v1";
+
     /// <summary>The patterns this module handles (the manifest's <c>Subscriptions</c>).</summary>
-    public static IReadOnlyList<string> Subscriptions { get; } = [CompanyChanged, ItemChanged, PartyChanged, OrderDelivery, OrderInvoiced];
+    public static IReadOnlyList<string> Subscriptions { get; } = [CompanyChanged, ItemChanged, PartyChanged, OrderDelivery, OrderInvoiced, QuotationRequested];
 }
 
 public sealed record OrderLineChanged(int LineNumber, string ItemCode, string? Description, decimal Quantity, decimal UnitPrice, decimal DeliveredQuantity = 0m, decimal InvoicedQuantity = 0m);

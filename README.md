@@ -47,6 +47,15 @@ back; never held while acting as another user), `erp-sales.quotations.read` and 
 - **Convert** makes a **draft sales order** in one step, copying the lines at their prices and the list price beside
   each; the quotation becomes Converted and keeps the order's id (once only).
 
+### Quotations CRM asks for
+
+CRM can ask for a draft quotation for an opportunity (`erp-crm.quotation-requested.v1`: the customer, one item, a quantity and the agreed unit price, a validity date). The module makes the draft as any quotation is made (the customer and item must
+be known here, the company's currency and price list apply, the agreed price is kept with the reason "Agreed in the CRM opportunity") under the **reference `CRM:` and the opportunity's key**, with the opportunity's number and title in its notes,
+created by the person who asked. Asking twice makes one quotation. It always answers with `erp-sales.quotation-answered.v1` (accepted, or the reason: unknown customer or item, an inactive one, a validity date in the past, no such company).
+A customer MasterData made a moment ago may not have reached this module yet; the answer then says so and CRM asks again.
+
+When the order made from such a quotation is **approved**, it publishes `erp-sales.quotation-order-approved.v1` (the key, the quotation's id and number, the order's number) and CRM marks the deal won.
+
 ## Sales orders
 
 - An order belongs to a company and names a **customer** (a MasterData party that is a customer and active) and lines
