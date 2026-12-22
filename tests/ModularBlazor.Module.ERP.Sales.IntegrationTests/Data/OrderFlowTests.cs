@@ -23,7 +23,7 @@ using ModularBlazor.Module.ERP.Sales.UseCases.Settings;
 namespace ModularBlazor.Module.ERP.Sales.IntegrationTests.Data;
 
 /// <summary>Sales orders, quotations and price lists as the handlers run them, on PostgreSQL. Each test uses a tenant of its own.</summary>
-public sealed class OrderFlowTests(PostgreSqlDatabase database) : IClassFixture<PostgreSqlDatabase>
+public sealed partial class OrderFlowTests(PostgreSqlDatabase database) : IClassFixture<PostgreSqlDatabase>
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
     private static readonly DateOnly Day = new(2027, 3, 15);

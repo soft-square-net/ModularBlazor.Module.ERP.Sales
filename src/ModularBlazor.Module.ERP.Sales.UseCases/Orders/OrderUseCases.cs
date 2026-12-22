@@ -10,9 +10,10 @@ using ModularBlazor.Module.ERP.Sales.UseCases.Pricing;
 
 namespace ModularBlazor.Module.ERP.Sales.UseCases.Orders;
 
-public sealed record OrderLineDto(int LineNumber, string ItemCode, string? Description, decimal Quantity, decimal UnitPrice, decimal? ListPrice, string? OverrideReason, decimal Total)
+public sealed record OrderLineDto(
+    int LineNumber, string ItemCode, string? Description, decimal Quantity, decimal UnitPrice, decimal? ListPrice, string? OverrideReason, decimal Total, decimal DeliveredQuantity)
 {
-    public static OrderLineDto From(SalesOrderLine l) => new(l.LineNumber, l.ItemCode, l.Description, l.Quantity, l.UnitPrice, l.ListPrice, l.OverrideReason, l.Total);
+    public static OrderLineDto From(SalesOrderLine l) => new(l.LineNumber, l.ItemCode, l.Description, l.Quantity, l.UnitPrice, l.ListPrice, l.OverrideReason, l.Total, l.DeliveredQuantity);
 }
 
 public sealed record OrderSummaryDto(
@@ -254,7 +255,7 @@ internal static class OrderEvents
         events.Publish(
             SalesEvents.OrderChanged,
             new OrderChanged(o.CompanyCode, o.Number, o.Revision, o.Status.ToString(), o.CustomerCode, o.Currency, o.OrderDate, o.PromisedDate, o.Total,
-                [.. o.Lines.OrderBy(l => l.LineNumber).Select(l => new OrderLineChanged(l.LineNumber, l.ItemCode, l.Description, l.Quantity, l.UnitPrice))],
+                [.. o.Lines.OrderBy(l => l.LineNumber).Select(l => new OrderLineChanged(l.LineNumber, l.ItemCode, l.Description, l.Quantity, l.UnitPrice, l.DeliveredQuantity))],
                 o.Version),
             $"order:{o.CompanyCode}:{o.Number}");
     }

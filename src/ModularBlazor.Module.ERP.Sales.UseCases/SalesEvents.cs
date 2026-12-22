@@ -9,20 +9,23 @@ public static class SalesEvents
     public const string OrderChanged = "erp-sales.order-changed.v1";
     public const string SettingsChanged = "erp-sales.settings-changed.v1";
 
+    /// <summary>Inventory's deliveries against sales orders (a reversal has negative quantities), to follow what was delivered.</summary>
+    public const string OrderDelivery = "erp-inventory.order-delivery.v1";
+
     /// <summary>MasterData's companies, items and parties, to keep this module's copies.</summary>
     public const string CompanyChanged = "erp-masterdata.company-changed.v1";
     public const string ItemChanged = "erp-masterdata.item-changed.v1";
     public const string PartyChanged = "erp-masterdata.party-changed.v1";
 
     /// <summary>The patterns this module handles (the manifest's <c>Subscriptions</c>).</summary>
-    public static IReadOnlyList<string> Subscriptions { get; } = [CompanyChanged, ItemChanged, PartyChanged];
+    public static IReadOnlyList<string> Subscriptions { get; } = [CompanyChanged, ItemChanged, PartyChanged, OrderDelivery];
 }
 
-public sealed record OrderLineChanged(int LineNumber, string ItemCode, string? Description, decimal Quantity, decimal UnitPrice);
+public sealed record OrderLineChanged(int LineNumber, string ItemCode, string? Description, decimal Quantity, decimal UnitPrice, decimal DeliveredQuantity = 0m);
 
 /// <summary>
-/// A sales order changed (every change after its first submission). Inventory will deliver against the approved ones
-/// and Finance will invoice them (later slices). Status is "Draft", "Submitted", "Approved", "Closed" or "Cancelled".
+/// A sales order changed (every change after its first submission, and every delivery against it). Inventory delivers against
+/// the approved ones; Finance will invoice them (a later slice). Status is "Draft", "Submitted", "Approved", "Closed" or "Cancelled".
 /// </summary>
 public sealed record OrderChanged(
     string CompanyCode, string Number, int Revision, string Status, string CustomerCode, string Currency, DateOnly OrderDate, DateOnly? PromisedDate,

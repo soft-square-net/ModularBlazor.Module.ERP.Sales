@@ -45,7 +45,7 @@ public sealed class SalesDataTests(PostgreSqlDatabase database) : IClassFixture<
         await using var read = database.For("order");
         var saved = (await new EfRepository<SalesOrder>(read).ListAsync(Ct)).Single();
         (saved.Number, saved.Status, saved.PriceListCode, saved.QuotationNumber, saved.PromisedDate).ShouldBe(("SO-2027-000001", OrderStatus.Approved, "RETAIL", "QT-1", (DateOnly?)Day.AddDays(7)));
-        saved.Lines.Select(l => (l.LineNumber, l.ItemCode, l.Quantity, l.UnitPrice, l.ListPrice, l.OverrideReason)).ShouldBe(
+        saved.Lines.OrderBy(l => l.LineNumber).Select(l => (l.LineNumber, l.ItemCode, l.Quantity, l.UnitPrice, l.ListPrice, l.OverrideReason)).ShouldBe(
             [(1, "PEN", 10m, 4m, (decimal?)5m, (string?)"loyal"), (2, "INK", 2.5m, 1.123456m, (decimal?)null, (string?)null)]);
         saved.Total.ShouldBe(42.8086m);
         saved.Version.ShouldBeGreaterThan(0);

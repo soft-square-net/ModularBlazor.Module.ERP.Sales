@@ -70,10 +70,33 @@ public sealed class SalesOrderLine
     /// <summary>Why the price is not the list's.</summary>
     public string? OverrideReason { get; private set; }
 
+    /// <summary>What Inventory has delivered on this line (a delivery adds, its reversal takes back).</summary>
+    public decimal DeliveredQuantity { get; private set; }
+
     public decimal Total => Rules.Money(Quantity * UnitPrice);
+
+    /// <summary>What is still to deliver; never below zero.</summary>
+    public decimal Remaining => Math.Max(Quantity - DeliveredQuantity, 0m);
 
     internal void Change(string? description, decimal quantity, decimal unitPrice, decimal? listPrice, string? reason) =>
         (Description, Quantity, UnitPrice, ListPrice, OverrideReason) = (description, quantity, unitPrice, listPrice, reason);
+
+    internal void RaiseQuantity(decimal quantity) => Quantity = quantity;
+
+    internal void Deliver(decimal quantity) => DeliveredQuantity = Math.Max(DeliveredQuantity + quantity, 0m);
+}
+
+/// <summary>One delivery document's quantity on one line of an order.</summary>
+public sealed class OrderDelivery
+{
+    private OrderDelivery() { } // EF Core
+
+    internal OrderDelivery(string documentNumber, int lineNumber, decimal quantity) => (DocumentNumber, LineNumber, Quantity) = (documentNumber, lineNumber, quantity);
+
+    public int Id { get; private set; }
+    public string DocumentNumber { get; private set; } = "";
+    public int LineNumber { get; private set; }
+    public decimal Quantity { get; private set; }
 }
 
 /// <summary>
@@ -91,6 +114,7 @@ public sealed class SalesOrder : AggregateRoot<int>, ITenantOwned
     private const int PartyCodeMaxLength = 30;
 
     private readonly List<SalesOrderLine> _lines = [];
+    private readonly List<OrderDelivery> _deliveries = [];
 
     private SalesOrder() { } // EF Core
 
@@ -123,6 +147,9 @@ public sealed class SalesOrder : AggregateRoot<int>, ITenantOwned
     /// <summary>Why the approver sent it back (cleared when it is submitted again).</summary>
     public string? ReturnReason { get; private set; }
 
+    /// <summary>True when the order closed itself because everything was delivered (a reversed delivery then reopens it).</summary>
+    public bool ClosedByDelivery { get; private set; }
+
     public string CreatedBy { get; private set; } = "";
     public DateTimeOffset CreatedAt { get; private set; }
     public string? ApprovedBy { get; private set; }
@@ -130,6 +157,9 @@ public sealed class SalesOrder : AggregateRoot<int>, ITenantOwned
     public int Version { get; private set; }
 
     public IReadOnlyList<SalesOrderLine> Lines => _lines;
+
+    /// <summary>The delivery documents recorded, so a message that arrives twice counts once.</summary>
+    public IReadOnlyList<OrderDelivery> Deliveries => _deliveries;
 
     public decimal Total => Rules.Money(_lines.Sum(l => l.Total));
 
@@ -207,6 +237,7 @@ public sealed class SalesOrder : AggregateRoot<int>, ITenantOwned
     public void Cancel()
     {
         RequireStatus("cancelled", OrderStatus.Draft, OrderStatus.Submitted, OrderStatus.Approved);
+        if (IsDelivering) throw new DomainException($"{Number} has goods delivered, so it cannot be cancelled; close it instead.");
         Status = OrderStatus.Cancelled;
         Version++;
     }
@@ -216,7 +247,45 @@ public sealed class SalesOrder : AggregateRoot<int>, ITenantOwned
     {
         RequireStatus("closed", OrderStatus.Approved);
         Status = OrderStatus.Closed;
+        ClosedByDelivery = false;
         Version++;
+    }
+
+    /// <summary>Some goods have gone out.</summary>
+    public bool IsDelivering => _lines.Any(l => l.DeliveredQuantity > 0);
+
+    /// <summary>Everything ordered has gone out.</summary>
+    public bool IsFullyDelivered => _lines.Count > 0 && _lines.All(l => l.DeliveredQuantity >= l.Quantity);
+
+    public sealed record DeliveredLine(int LineNumber, string ItemCode, decimal Quantity);
+
+    /// <summary>
+    /// Inventory delivered (or, negative quantities, took back) goods against this order. Inventory checked the order before it posted, so
+    /// this never refuses: the goods are gone. The same document is recorded once. The order follows: delivering the last of it closes an
+    /// approved order, and taking some back reopens one that closed that way. While the order is being revised, Inventory delivers against
+    /// the last approved version, so a line the revision dropped comes back and a quantity cut below what was delivered is raised to it.
+    /// </summary>
+    /// <returns>False when this document was recorded already.</returns>
+    public bool ApplyDelivery(string documentNumber, IReadOnlyList<DeliveredLine> delivered)
+    {
+        if (_deliveries.Any(d => d.DocumentNumber == documentNumber)) return false;
+        var revising = Revision > 0 && Status is OrderStatus.Draft or OrderStatus.Submitted;
+        foreach (var d in delivered)
+        {
+            var line = _lines.FirstOrDefault(l => l.LineNumber == d.LineNumber);
+            if (line is null)
+            {
+                line = new SalesOrderLine(d.LineNumber, d.ItemCode, null, Math.Max(d.Quantity, 0), 0m, null, null);
+                _lines.Add(line);
+            }
+            line.Deliver(d.Quantity);
+            if (revising && line.DeliveredQuantity > line.Quantity) line.RaiseQuantity(line.DeliveredQuantity);
+            _deliveries.Add(new OrderDelivery(documentNumber, d.LineNumber, d.Quantity));
+        }
+        if (Status == OrderStatus.Approved && IsFullyDelivered) (Status, ClosedByDelivery) = (OrderStatus.Closed, true);
+        else if (Status == OrderStatus.Closed && ClosedByDelivery && !IsFullyDelivered) (Status, ClosedByDelivery) = (OrderStatus.Approved, false);
+        Version++;
+        return true;
     }
 
     private void RequireStatus(string what, params OrderStatus[] allowed)
@@ -244,6 +313,9 @@ public sealed class SalesOrder : AggregateRoot<int>, ITenantOwned
     {
         if (inputs.Count > MaxLines) throw new DomainException($"An order has at most {MaxLines} lines.");
         var keep = new HashSet<int>();
+        foreach (var delivered in _lines.Where(l => l.DeliveredQuantity > 0))
+            if (!inputs.Any(i => i.LineNumber == delivered.LineNumber && i.Item is { } item && item.Trim().ToUpperInvariant() == delivered.ItemCode))
+                throw new DomainException($"Line {delivered.LineNumber} has goods delivered, so it stays and keeps its item.");
         var next = _lines.Count == 0 ? 1 : _lines.Max(l => l.LineNumber) + 1;
         var added = new List<SalesOrderLine>();
         foreach (var input in inputs)
@@ -254,6 +326,7 @@ public sealed class SalesOrder : AggregateRoot<int>, ITenantOwned
                 var line = _lines.FirstOrDefault(l => l.LineNumber == number) ?? throw new DomainException($"{Number ?? "The order"} has no line {number}.");
                 if (!keep.Add(number)) throw new DomainException($"Line {number} is on the order twice.");
                 if (line.ItemCode != item) { added.Add(new SalesOrderLine(number, item, description, input.Quantity, price, input.ListPrice, reason)); keep.Remove(number); }
+                else if (input.Quantity < line.DeliveredQuantity) throw new DomainException($"Line {number}: {line.DeliveredQuantity:0.####} are delivered, so the quantity is not less.");
                 else line.Change(description, input.Quantity, price, input.ListPrice, reason);
             }
             else

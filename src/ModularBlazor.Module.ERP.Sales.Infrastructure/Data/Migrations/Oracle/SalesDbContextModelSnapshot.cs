@@ -186,6 +186,9 @@ namespace ModularBlazor.Module.ERP.Sales.Infrastructure.Data.Migrations.Oracle
                         .HasMaxLength(100)
                         .HasColumnType("NVARCHAR2(100)");
 
+                    b.Property<bool>("ClosedByDelivery")
+                        .HasColumnType("BOOLEAN");
+
                     b.Property<string>("CompanyCode")
                         .IsRequired()
                         .HasMaxLength(20)
@@ -643,6 +646,40 @@ namespace ModularBlazor.Module.ERP.Sales.Infrastructure.Data.Migrations.Oracle
 
             modelBuilder.Entity("ModularBlazor.Module.ERP.Sales.Core.OrderAggregate.SalesOrder", b =>
                 {
+                    b.OwnsMany("ModularBlazor.Module.ERP.Sales.Core.OrderAggregate.OrderDelivery", "Deliveries", b1 =>
+                        {
+                            b1.Property<int>("Id")
+                                .ValueGeneratedOnAdd()
+                                .HasColumnType("NUMBER(10)");
+
+                            OraclePropertyBuilderExtensions.UseIdentityColumn(b1.Property<int>("Id"));
+
+                            b1.Property<string>("DocumentNumber")
+                                .IsRequired()
+                                .HasMaxLength(40)
+                                .HasColumnType("NVARCHAR2(40)");
+
+                            b1.Property<int>("LineNumber")
+                                .HasColumnType("NUMBER(10)");
+
+                            b1.Property<decimal>("Quantity")
+                                .HasPrecision(19, 4)
+                                .HasColumnType("DECIMAL(19,4)");
+
+                            b1.Property<int>("SalesOrderId")
+                                .HasColumnType("NUMBER(10)");
+
+                            b1.HasKey("Id");
+
+                            b1.HasIndex("SalesOrderId", "DocumentNumber", "LineNumber")
+                                .IsUnique();
+
+                            b1.ToTable("sales_order_deliveries", (string)null);
+
+                            b1.WithOwner()
+                                .HasForeignKey("SalesOrderId");
+                        });
+
                     b.OwnsMany("ModularBlazor.Module.ERP.Sales.Core.OrderAggregate.SalesOrderLine", "Lines", b1 =>
                         {
                             b1.Property<int>("Id")
@@ -650,6 +687,10 @@ namespace ModularBlazor.Module.ERP.Sales.Infrastructure.Data.Migrations.Oracle
                                 .HasColumnType("NUMBER(10)");
 
                             OraclePropertyBuilderExtensions.UseIdentityColumn(b1.Property<int>("Id"));
+
+                            b1.Property<decimal>("DeliveredQuantity")
+                                .HasPrecision(19, 4)
+                                .HasColumnType("DECIMAL(19,4)");
 
                             b1.Property<string>("Description")
                                 .HasMaxLength(200)
@@ -691,6 +732,8 @@ namespace ModularBlazor.Module.ERP.Sales.Infrastructure.Data.Migrations.Oracle
                             b1.WithOwner()
                                 .HasForeignKey("SalesOrderId");
                         });
+
+                    b.Navigation("Deliveries");
 
                     b.Navigation("Lines");
                 });

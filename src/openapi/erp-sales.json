@@ -1992,7 +1992,8 @@
           "unitPrice",
           "listPrice",
           "overrideReason",
-          "total"
+          "total",
+          "deliveredQuantity"
         ],
         "type": "object",
         "properties": {
@@ -2031,6 +2032,10 @@
             ]
           },
           "total": {
+            "type": "number",
+            "format": "double"
+          },
+          "deliveredQuantity": {
             "type": "number",
             "format": "double"
           }

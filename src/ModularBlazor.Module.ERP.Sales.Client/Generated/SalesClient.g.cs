@@ -3718,6 +3718,9 @@ namespace ModularBlazor.Module.ERP.Sales.Client
         [System.Text.Json.Serialization.JsonPropertyName("total")]
         public decimal Total { get; set; } = default!;
 
+        [System.Text.Json.Serialization.JsonPropertyName("deliveredQuantity")]
+        public decimal DeliveredQuantity { get; set; } = default!;
+
         private System.Collections.Generic.IDictionary<string, object>? _additionalProperties;
 
         [System.Text.Json.Serialization.JsonExtensionData]

@@ -84,10 +84,24 @@ public sealed class SalesOrderConfiguration : IEntityTypeConfiguration<SalesOrde
             line.Property(l => l.Quantity).HasPrecision(19, 4);
             line.Property(l => l.UnitPrice).HasPrecision(19, 6);
             line.Property(l => l.ListPrice).HasPrecision(19, 6);
+            line.Property(l => l.DeliveredQuantity).HasPrecision(19, 4);
             line.Property(l => l.OverrideReason).HasMaxLength(LineRules.ReasonMaxLength);
             line.Ignore(l => l.Total);
+            line.Ignore(l => l.Remaining);
         });
         order.Navigation(o => o.Lines).UsePropertyAccessMode(PropertyAccessMode.Field);
+        order.Ignore(o => o.IsDelivering);
+        order.Ignore(o => o.IsFullyDelivered);
+        order.OwnsMany(o => o.Deliveries, delivery =>
+        {
+            delivery.ToTable("sales_order_deliveries");
+            delivery.WithOwner().HasForeignKey("SalesOrderId");
+            delivery.HasKey(d => d.Id);
+            delivery.Property(d => d.DocumentNumber).HasMaxLength(40);
+            delivery.Property(d => d.Quantity).HasPrecision(19, 4);
+            delivery.HasIndex("SalesOrderId", nameof(OrderDelivery.DocumentNumber), nameof(OrderDelivery.LineNumber)).IsUnique();
+        });
+        order.Navigation(o => o.Deliveries).UsePropertyAccessMode(PropertyAccessMode.Field);
     }
 }
 

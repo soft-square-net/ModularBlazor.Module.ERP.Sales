@@ -58,7 +58,7 @@ back; never held while acting as another user), `erp-sales.quotations.read` and 
 - **Numbering.** A draft has no number. The first time it is submitted it takes the next `SO-yyyy-nnnnnn` of its company
   and year, inside the transaction that saves it, so numbers have no gaps; a draft that is removed uses none. A cancelled
   order keeps its number.
-- **Status.** Draft, Submitted, Approved, Closed, Cancelled. Later slices add the statuses that follow delivery and invoicing.
+- **Status.** Draft, Submitted, Approved, Closed, Cancelled. Delivery closes an order by itself (see *Delivery*); invoicing is a later slice.
 - **Approval.** A submitted order is approved or sent back (with a reason) by someone with `erp-sales.orders.approve`
   whose **limit** covers the order's total. A user's limit is the one set for them (empty: any order); a user without
   one takes the company's default (empty: any order). The limit is read on the server, never sent.
@@ -66,7 +66,21 @@ back; never held while acting as another user), `erp-sales.quotations.read` and 
   goes through submit and approval again. **Cancel** and **Close** end an order.
 - Every change after the first submission publishes `erp-sales.order-changed.v1` (the whole order, with its lines),
   for the modules that deliver and invoice it.
-- **Not yet:** no check of stock availability or of the customer's credit (later slices), and no delivery or invoice.
+- **Not yet:** no check of the customer's credit and no invoice (the next slices).
+
+## Delivery
+
+Goods are delivered in **Inventory**: an issue that names the order (see its README). Sales follows what was delivered.
+
+- Inventory publishes `erp-inventory.order-delivery.v1` for each delivery and each reversal (negative quantities); Sales
+  records each delivery document **once**, adds the quantity to the line's **delivered** quantity, publishes the order
+  again and shows the quantity on the order screen.
+- Delivering the last of an **approved** order **closes it**. Reversing a delivery reopens an order that closed that way;
+  one that was closed by hand stays closed.
+- An order with goods out **cannot be cancelled** (close it). While it is revised, a line with goods out stays, keeps its
+  item, and its quantity is not cut below what went out; a delivery during a revision still counts against the last approved
+  lines and raises a quantity that was cut below it.
+- Stock availability is checked by Inventory when it posts the delivery; the order screen does not warn.
 
 ## Settings
 
@@ -99,8 +113,8 @@ with `erp-sales.items.sync` calls `POST /items/sync`.
 | `GET /items?search=&stockableOnly=&page=&pageSize=` | `erp-sales.items.read` |
 | `POST /items/sync` | `erp-sales.items.sync` |
 
-It publishes `erp-sales.order-changed.v1` and `.settings-changed.v1`. It handles `erp-masterdata.company-changed.v1`,
-`.item-changed.v1` and `.party-changed.v1`.
+It publishes `erp-sales.order-changed.v1` (its lines carry the delivered quantity) and `.settings-changed.v1`. It handles
+`erp-masterdata.company-changed.v1`, `.item-changed.v1`, `.party-changed.v1` and `erp-inventory.order-delivery.v1`.
 
 ## MasterData
 

@@ -183,6 +183,96 @@ public sealed class OrderRules
         SalesCounter.Format(SalesDocumentTypes.Prefix(SalesDocumentTypes.Order), 2027, 12).ShouldBe("SO-2027-000012");
         SalesCounter.Format(SalesDocumentTypes.Prefix(SalesDocumentTypes.Quotation), 2027, 3).ShouldBe("QT-2027-000003");
     }
+    // ---- Delivery ----
+
+    private static SalesOrder.DeliveredLine Out(int line, string item, decimal quantity) => new(line, item, quantity);
+
+    [Fact]
+    public void DeliveringEverythingClosesAnApprovedOrderAndTakingSomeBackReopensIt()
+    {
+        var order = Approved(Line("PEN", 10, 5m), Line("INK", 4, 2m));
+
+        order.ApplyDelivery("ISS-1", [Out(1, "PEN", 10), Out(2, "INK", 2)]).ShouldBeTrue();
+        order.Status.ShouldBe(OrderStatus.Approved); // ink is still owed
+        order.ApplyDelivery("ISS-2", [Out(2, "INK", 2)]).ShouldBeTrue();
+        order.Status.ShouldBe(OrderStatus.Closed);
+        order.ClosedByDelivery.ShouldBeTrue();
+
+        order.ApplyDelivery("REV-1", [Out(2, "INK", -1)]).ShouldBeTrue();
+        (order.Status, order.ClosedByDelivery, order.Lines.Single(l => l.LineNumber == 2).DeliveredQuantity).ShouldBe((OrderStatus.Approved, false, 3m));
+    }
+
+    [Fact]
+    public void AnOrderClosedByHandStaysClosed()
+    {
+        var order = Approved();
+        order.ApplyDelivery("ISS-1", [Out(1, "PEN", 4)]);
+        order.Close();
+
+        order.ApplyDelivery("REV-1", [Out(1, "PEN", -4)]);
+
+        (order.Status, order.ClosedByDelivery).ShouldBe((OrderStatus.Closed, false));
+    }
+
+    [Fact]
+    public void TheSameDocumentCountsOnceAndEachDeliveryBumpsTheVersion()
+    {
+        var order = Approved();
+        var version = order.Version;
+
+        order.ApplyDelivery("ISS-1", [Out(1, "PEN", 3)]).ShouldBeTrue();
+        order.ApplyDelivery("ISS-1", [Out(1, "PEN", 3)]).ShouldBeFalse();
+
+        (order.Lines[0].DeliveredQuantity, order.Version, order.Deliveries.Count).ShouldBe((3m, version + 1, 1));
+    }
+
+    [Fact]
+    public void AnOrderWithGoodsOutCannotBeCancelledButCanBeClosed()
+    {
+        var order = Approved();
+        order.ApplyDelivery("ISS-1", [Out(1, "PEN", 3)]);
+
+        Should.Throw<DomainException>(order.Cancel).Message.ShouldContain("goods delivered");
+        order.Close();
+        order.Status.ShouldBe(OrderStatus.Closed);
+    }
+
+    [Fact]
+    public void ARevisionKeepsDeliveredLinesWithTheirItemAndNeverCutsThemBelowWhatWentOut()
+    {
+        var order = Approved(Line("PEN", 10, 5m), Line("INK", 4, 2m));
+        order.ApplyDelivery("ISS-1", [Out(1, "PEN", 6)]);
+        order.Revise();
+
+        Should.Throw<DomainException>(() => order.Update("cus1", null, Day, null, null, null, [Line("INK", 4, 2m, 2)])).Message.ShouldContain("has goods delivered");
+        Should.Throw<DomainException>(() => order.Update("cus1", null, Day, null, null, null, [Line("INK", 4, 2m, 1), Line("INK", 4, 2m, 2)])).Message.ShouldContain("keeps its item");
+        Should.Throw<DomainException>(() => order.Update("cus1", null, Day, null, null, null, [Line("PEN", 5, 5m, 1), Line("INK", 4, 2m, 2)])).Message.ShouldContain("6 are delivered");
+        order.Update("cus1", null, Day, null, null, null, [Line("PEN", 8, 5m, 1), Line("INK", 4, 2m, 2)]);
+        order.Lines.Single(l => l.LineNumber == 1).Quantity.ShouldBe(8m);
+    }
+
+    [Fact]
+    public void WhileRevisedADeliveryStillCountsAndRaisesAQuantityThatWasCutBelowIt()
+    {
+        var order = Approved(Line("PEN", 10, 5m));
+        order.Revise();
+        order.Update("cus1", null, Day, null, null, null, [Line("PEN", 3, 5m, 1)]);
+
+        order.ApplyDelivery("ISS-1", [Out(1, "PEN", 5)]).ShouldBeTrue();
+
+        (order.Status, order.Lines[0].Quantity, order.Lines[0].DeliveredQuantity).ShouldBe((OrderStatus.Draft, 5m, 5m));
+    }
+
+    [Fact]
+    public void AnOrderThatWasNeverApprovedStillRecordsTheDocumentButDoesNotClose()
+    {
+        var order = Draft();
+
+        order.ApplyDelivery("ISS-1", [Out(1, "PEN", 10)]).ShouldBeTrue();
+
+        order.Status.ShouldBe(OrderStatus.Draft);
+    }
+
 }
 
 /// <summary>Price lists: which price applies, and how lines are priced from them.</summary>
