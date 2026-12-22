@@ -1,0 +1,125 @@
+@page "/erp-sales/settings"
+@inherits SalesPageBase
+@using System.Globalization
+@using System.Net.Http.Json
+
+@* A company's sales settings and the approval limit of each user. Plain forms and a table: MudTail has no component
+   for either. *@
+
+<PageHeader Title="@L["Sales settings"]" />
+
+<div class="mud-container iv-page">
+  <header class="iv-header">
+    <label class="iv-field">@L["Company"]
+      <select id="iv-company" class="mud-input-slot" value="@_company" @onchange="ChooseCompanyAsync" disabled="@Busy">
+        @foreach (var c in _companies)
+        {
+          <option value="@c.Code">@($"{c.Code} - {Name(c.NameEn, c.NameAr)}")</option>
+        }
+      </select>
+    </label>
+  </header>
+
+  @if (Error is not null)
+  {
+    <p class="mud-typography mud-typography-body2 iv-error" role="alert">@Error</p>
+  }
+
+  @if (_settings is { } settings)
+  {
+    <section class="mud-paper mud-elevation-1 iv-card">
+      <h2 class="mud-typography mud-typography-h6">@L["Approval"]</h2>
+      <div class="iv-entry-head">
+        <label class="iv-field">@L["Approval limit for anyone without their own"]<input id="iv-default-limit" class="mud-input-slot" inputmode="decimal" placeholder="@L["No limit"]" @bind="_defaultLimit" /></label>
+        <button type="button" id="iv-save-settings" class="mud-button-root mud-button-filled mud-button-primary mud-button-medium" @onclick="SaveSettingsAsync" disabled="@Busy">@L["Save"]</button>
+      </div>
+      <p class="mud-typography mud-typography-caption iv-muted">@L["An order is approved by someone whose limit covers its total. Leave a limit empty for no limit."]</p>
+    </section>
+
+    <section class="mud-paper mud-elevation-1 iv-card">
+      <h2 class="mud-typography mud-typography-h6">@L["Approval limits"]</h2>
+      @if (settings.Limits.Count == 0)
+      {
+        <p class="mud-typography mud-typography-body2">@L["No user has a limit of their own."]</p>
+      }
+      else
+      {
+        <table class="iv-table">
+          <thead><tr><th>@L["User"]</th><th>@L["Limit"]</th><th></th></tr></thead>
+          <tbody>
+            @foreach (var l in settings.Limits)
+            {
+              <tr data-limit-row="@l.UserId">
+                <td><bdi dir="ltr">@l.UserId</bdi></td>
+                <td><bdi dir="ltr">@(l.Limit?.ToString("N2", CultureInfo.InvariantCulture) ?? L["No limit"].Value)</bdi></td>
+                <td><button type="button" class="mud-button-root mud-button-text mud-button-error mud-button-small iv-remove-limit" @onclick="() => RemoveLimitAsync(l)" disabled="@Busy">@L["Remove"]</button></td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      }
+      <div class="iv-entry-head">
+        <label class="iv-field">@L["User"]<input id="iv-limit-user" class="mud-input-slot" maxlength="100" @bind="_limitUser" /></label>
+        <label class="iv-field">@L["Limit"]<input id="iv-limit-value" class="mud-input-slot" inputmode="decimal" placeholder="@L["No limit"]" @bind="_limitValue" /></label>
+        <button type="button" id="iv-set-limit" class="mud-button-root mud-button-outlined mud-button-primary mud-button-medium" @onclick="SetLimitAsync" disabled="@Busy">@L["Set the limit"]</button>
+      </div>
+    </section>
+  }
+</div>
+
+@code {
+  private sealed record Company(string Code, string NameEn, string NameAr);
+
+  private List<Company> _companies = [];
+  private string _company = "";
+  private SettingsDto? _settings;
+  private decimal? _defaultLimit;
+  private string _limitUser = "";
+  private decimal? _limitValue;
+
+  protected override async Task OnAfterRenderAsync(bool firstRender)
+  {
+    if (!firstRender) return;
+    await RunAsync(async () =>
+    {
+      _companies = await HttpClients.CreateClient(HttpClientNames.WebApi).GetFromJsonAsync<List<Company>>("api/erp-masterdata/companies") ?? [];
+      _company = _companies.FirstOrDefault()?.Code ?? "";
+      if (_company.Length > 0) Show(await Api.GetSettingsAsync(_company));
+    });
+  }
+
+  private Task ChooseCompanyAsync(ChangeEventArgs e)
+  {
+    _company = e.Value?.ToString() ?? "";
+    _settings = null;
+    return RunAsync(async () => Show(await Api.GetSettingsAsync(_company)));
+  }
+
+  private void Show(SettingsDto settings)
+  {
+    _settings = settings;
+    _defaultLimit = settings.DefaultApprovalLimit;
+  }
+
+  private Task SaveSettingsAsync() => _settings is { } s
+    ? RunAsync(async () =>
+    {
+      Show(await Api.UpdateSettingsAsync(_company, new SettingsEdit { Version = s.Version, DefaultApprovalLimit = _defaultLimit }));
+      await MudTail.ToastAsync(L["Saved."], "success");
+    })
+    : Task.CompletedTask;
+
+  private Task SetLimitAsync()
+  {
+    if (_settings is not { } s || _limitUser.Trim().Length == 0) return Task.CompletedTask;
+    var existing = s.Limits.FirstOrDefault(l => l.UserId == _limitUser.Trim());
+    return RunAsync(async () =>
+    {
+      Show(await Api.SetApprovalLimitAsync(_company, _limitUser.Trim(), new LimitEdit { Version = existing?.Version ?? 0, Limit = _limitValue }));
+      (_limitUser, _limitValue) = ("", null);
+    });
+  }
+
+  private Task RemoveLimitAsync(ApprovalLimitDto limit) =>
+    RunAsync(async () => Show(await Api.RemoveApprovalLimitAsync(_company, limit.UserId, limit.Version)));
+}

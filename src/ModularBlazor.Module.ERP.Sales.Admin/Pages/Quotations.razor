@@ -1,0 +1,430 @@
+@page "/erp-sales/quotations"
+@inherits SalesPageBase
+@using System.Globalization
+@using System.Net.Http.Json
+
+@* A company's quotations. A line with no price takes the price list's; another price needs a reason. The lines are MudTail's
+   document lines grid. A draft is sent (the first time it gets its number); a sent one is accepted, declined or made into a
+   sales order. The list is a plain table: MudTail has no component for it. *@
+
+<PageHeader Title="@L["Quotations"]" />
+
+<div class="mud-container iv-page">
+  <header class="iv-header">
+    <label class="iv-field">@L["Company"]
+      <select id="iv-company" class="mud-input-slot" value="@_company" @onchange="ChooseCompanyAsync" disabled="@Busy">
+        @foreach (var c in _companies)
+        {
+          <option value="@c.Code">@($"{c.Code} - {Name(c.NameEn, c.NameAr)}")</option>
+        }
+      </select>
+    </label>
+    @if (_loaded && _company.Length > 0)
+    {
+      <button type="button" id="iv-new-quotation" class="mud-button-root mud-button-filled mud-button-primary mud-button-medium" @onclick="StartNew" disabled="@Busy">@L["New quotation"]</button>
+    }
+  </header>
+
+  @if (Error is not null)
+  {
+    <p class="mud-typography mud-typography-body2 iv-error" role="alert">@Error</p>
+  }
+
+  @if (_loaded && _companies.Count == 0)
+  {
+    <p class="mud-typography mud-typography-body2">@L["Add a company in Master data first."]</p>
+  }
+
+  @if (_open)
+  {
+    <section class="mud-paper mud-elevation-2 iv-card" data-quotation="@(_quotation?.Id ?? 0)">
+      <h2 class="mud-typography mud-typography-h6">
+        @if (_quotation is null)
+        {
+          @L["New quotation"]
+        }
+        else
+        {
+          <bdi dir="ltr">@(_quotation.Number ?? L["Draft"])</bdi>
+          <span class="iv-muted"> · </span><span class="iv-muted" id="iv-quotation-status">@(_quotation.IsExpired ? L["Expired"] : L[_quotation.Status.ToString()])</span>
+        }
+      </h2>
+      <div class="iv-entry-head">
+        <label class="iv-field">@L["Customer"]
+          <select id="iv-customer" class="mud-input-slot" value="@_customer" @onchange="e => _customer = e.Value?.ToString() ?? string.Empty" disabled="@(!Editable)">
+            <option value="">@L["Choose a customer"]</option>
+            @foreach (var s in _customers.Where(s => s.IsActive || s.Code == _customer))
+            {
+              <option value="@s.Code">@($"{s.Code} - {Name(s.NameEn, s.NameAr)}")</option>
+            }
+          </select>
+        </label>
+        <label class="iv-field">@L["Date"]<input id="iv-date" class="mud-input-slot" type="date" @bind="_date" disabled="@(!Editable)" /></label>
+        <label class="iv-field">@L["Valid until"]<input id="iv-valid-until" class="mud-input-slot" type="date" @bind="_validUntil" disabled="@(!Editable)" /></label>
+        <label class="iv-field">@L["Price list"]
+          <select id="iv-price-list" class="mud-input-slot" value="@_priceList" @onchange="e => _priceList = e.Value?.ToString() ?? string.Empty" disabled="@(!Editable)">
+            <option value="">@L["The customer's own or the default"]</option>
+            @foreach (var p in _priceLists.Where(p => p.IsActive || p.Code == _priceList))
+            {
+              <option value="@p.Code">@($"{p.Code} - {Name(p.NameEn, p.NameAr)}")</option>
+            }
+          </select>
+        </label>
+        <label class="iv-field">@L["Reference"]<input id="iv-reference" class="mud-input-slot" dir="auto" maxlength="100" @bind="_reference" disabled="@(!Editable)" /></label>
+        <label class="iv-field iv-grow">@L["Notes"]<input id="iv-notes" class="mud-input-slot" dir="auto" maxlength="500" @bind="_notes" disabled="@(!Editable)" /></label>
+      </div>
+
+      <MudTailLinesGrid @key="_key" @ref="_grid" Columns="Columns" Lists="_lists" Rows="_rows" Decimals="4"
+                        ReadOnly="!Editable" Posting="false" OnSave="SaveFromGridAsync" />
+
+      @if (_quotation is not null)
+      {
+        <p class="mud-typography mud-typography-body2" id="iv-quotation-total">@L["Total"]: <bdi dir="ltr">@_quotation.Total.ToString("N2", CultureInfo.InvariantCulture) @_quotation.Currency</bdi></p>
+      }
+
+      <div class="iv-row-actions">
+        @if (Editable)
+        {
+          <button type="button" id="iv-save" class="mud-button-root mud-button-filled mud-button-primary mud-button-medium" @onclick="SaveButtonAsync" disabled="@Busy">@L["Save"]</button>
+        }
+        @if (_quotation is { Status: QuotationStatus.Draft })
+        {
+          <button type="button" id="iv-send" class="mud-button-root mud-button-outlined mud-button-primary mud-button-medium" @onclick="SendAsync" disabled="@Busy">@L["Send to the customer"]</button>
+        }
+        @if (_quotation is { Status: QuotationStatus.Draft, Number: null })
+        {
+          <button type="button" id="iv-delete" class="mud-button-root mud-button-text mud-button-error mud-button-medium" @onclick="DeleteAsync" disabled="@Busy">@(_confirmDelete ? L["Press again to remove"] : L["Remove the draft"])</button>
+        }
+        @if (_quotation is { Status: QuotationStatus.Sent })
+        {
+          <button type="button" id="iv-reopen" class="mud-button-root mud-button-outlined mud-button-primary mud-button-medium" @onclick="ReopenAsync" disabled="@Busy">@L["Change it"]</button>
+        }
+        @if (_quotation is { Status: QuotationStatus.Sent, IsExpired: false })
+        {
+          <button type="button" id="iv-accept" class="mud-button-root mud-button-outlined mud-button-primary mud-button-medium" @onclick="AcceptAsync" disabled="@Busy">@L["Accepted by the customer"]</button>
+        }
+        @if (_quotation is { Status: QuotationStatus.Sent or QuotationStatus.Accepted })
+        {
+          <button type="button" id="iv-decline" class="mud-button-root mud-button-text mud-button-error mud-button-medium" @onclick="DeclineAsync" disabled="@Busy">@(_confirmDecline ? L["Press again to decline"] : L["Declined by the customer"])</button>
+        }
+        @if (_quotation is { Status: QuotationStatus.Sent or QuotationStatus.Accepted, IsExpired: false })
+        {
+          <button type="button" id="iv-convert" class="mud-button-root mud-button-filled mud-button-primary mud-button-medium" @onclick="ConvertAsync" disabled="@Busy">@L["Make a sales order"]</button>
+        }
+        <button type="button" id="iv-close" class="mud-button-root mud-button-text mud-button-surface mud-button-medium" @onclick="Close">@L["Close"]</button>
+      </div>
+    </section>
+  }
+
+  @if (_loaded && _company.Length > 0)
+  {
+    <section class="mud-paper mud-elevation-1 iv-card">
+      <div class="iv-header">
+        <label class="iv-field">@L["Status"]
+          <select id="iv-filter-status" class="mud-input-slot" value="@(_filterStatus?.ToString() ?? "")" @onchange="FilterStatusAsync">
+            <option value="">@L["Any status"]</option>
+            @foreach (var status in Enum.GetValues<QuotationStatus>())
+            {
+              <option value="@status">@L[status.ToString()]</option>
+            }
+          </select>
+        </label>
+      </div>
+      @if (_items.Count == 0)
+      {
+        <p class="mud-typography mud-typography-body1">@L["No quotations yet."]</p>
+      }
+      else
+      {
+        <table class="iv-table">
+          <thead><tr><th>@L["Number"]</th><th>@L["Customer"]</th><th>@L["Valid until"]</th><th>@L["Total"]</th><th>@L["Status"]</th></tr></thead>
+          <tbody>
+            @foreach (var o in _items)
+            {
+              <tr data-quotation-row="@o.Id">
+                <td><button type="button" class="mud-button-root mud-button-text mud-button-primary mud-button-small iv-open-quotation" @onclick="() => OpenAsync(o.Id)" disabled="@Busy"><bdi dir="ltr">@(o.Number ?? L["Draft"].Value)</bdi></button></td>
+                <td><bdi dir="ltr">@o.CustomerCode</bdi></td>
+                <td><bdi dir="ltr">@o.ValidUntil.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)</bdi></td>
+                <td><bdi dir="ltr">@o.Total.ToString("N2", CultureInfo.InvariantCulture) @o.Currency</bdi></td>
+                <td class="iv-muted">@(o.IsExpired ? L["Expired"] : L[o.Status.ToString()])</td>
+              </tr>
+            }
+          </tbody>
+        </table>
+        @if (_total > PageSize)
+        {
+          <div class="iv-pager">
+            <button type="button" class="mud-button-root mud-button-text mud-button-surface mud-button-small" disabled="@(Busy || _skip == 0)" @onclick="() => PageAsync(-PageSize)">@L["Newer"]</button>
+            <span class="iv-muted"><bdi dir="ltr">@(_skip + 1)-@(_skip + _items.Count) / @_total</bdi></span>
+            <button type="button" class="mud-button-root mud-button-text mud-button-surface mud-button-small" disabled="@(Busy || _skip + PageSize >= _total)" @onclick="() => PageAsync(PageSize)">@L["Older"]</button>
+          </div>
+        }
+      }
+    </section>
+  }
+</div>
+
+@code {
+  private sealed record Company(string Code, string NameEn, string NameAr);
+
+  private const int PageSize = 20;
+  private const int ListPageSize = 100;
+  private const int MaxListPages = 10;
+
+  private List<Company> _companies = [];
+  private List<CustomerDto> _customers = [];
+  private List<ItemDto> _stocked = [];
+  private List<PriceListSummaryDto> _priceLists = [];
+  private string _company = "";
+  private bool _loaded;
+
+  private List<QuotationSummaryDto> _items = [];
+  private QuotationStatus? _filterStatus;
+  private int _total;
+  private int _skip;
+
+  private bool _open;
+  private QuotationDto? _quotation;
+  private string _customer = "";
+  private string _priceList = "";
+  private DateOnly _date;
+  private DateOnly _validUntil;
+  private string _reference = "";
+  private string _notes = "";
+  private IReadOnlyList<DocumentLine> _rows = [];
+  private IReadOnlyDictionary<string, IReadOnlyList<DocumentListItem>> _lists = new Dictionary<string, IReadOnlyList<DocumentListItem>>();
+  private MudTailLinesGrid? _grid;
+  private int _key;
+  private bool _confirmDelete, _confirmDecline;
+
+  /// <summary>Only a draft is written; every other status is read only.</summary>
+  private bool Editable => _quotation is null or { Status: QuotationStatus.Draft };
+
+  private IReadOnlyList<DocumentColumn> Columns
+  {
+    get
+    {
+      var columns = new List<DocumentColumn>
+      {
+        new() { Key = "item", Title = L["Item"], Type = DocumentColumnType.Code, List = "items", ShowName = true, Required = true },
+        new() { Key = "description", Title = L["Description"], Type = DocumentColumnType.Text },
+        new() { Key = "quantity", Title = L["Quantity"], Type = DocumentColumnType.Number, Decimals = 4, Required = true },
+        new() { Key = "price", Title = L["Price of one unit (empty: the price list's)"], Type = DocumentColumnType.Number, Decimals = 6 },
+        new() { Key = "reason", Title = L["Why the price differs"], Type = DocumentColumnType.Text },
+      };
+      if (!Editable)
+      {
+        columns.Add(new() { Key = "listPrice", Title = L["List price"], Type = DocumentColumnType.Number, Decimals = 6 });
+        columns.Add(new() { Key = "total", Title = L["Line total"], Type = DocumentColumnType.Number, Decimals = 2 });
+      }
+      return columns;
+    }
+  }
+
+  protected override async Task OnAfterRenderAsync(bool firstRender)
+  {
+    if (!firstRender) return;
+    await RunAsync(async () =>
+    {
+      _companies = await HttpClients.CreateClient(HttpClientNames.WebApi).GetFromJsonAsync<List<Company>>("api/erp-masterdata/companies") ?? [];
+      _company = _companies.FirstOrDefault()?.Code ?? "";
+    });
+    await LoadAsync();
+  }
+
+  private async Task LoadAsync()
+  {
+    if (_company.Length > 0)
+    {
+      await RunAsync(async () =>
+      {
+        _customers = await LoadCustomersAsync();
+        _priceLists = [.. await Api.ListPriceListsAsync(_company)];
+        _stocked = await LoadItemsAsync();
+        await ListAsync();
+      });
+    }
+    _loaded = true;
+    StateHasChanged();
+  }
+
+  private async Task<List<CustomerDto>> LoadCustomersAsync()
+  {
+    var all = new List<CustomerDto>();
+    for (var page = 1; page <= MaxListPages; page++)
+    {
+      var found = await Api.ListCustomersAsync(null, page, ListPageSize);
+      all.AddRange(found.Items);
+      if (page * ListPageSize >= found.Total) break;
+    }
+    return all;
+  }
+
+  private async Task<List<ItemDto>> LoadItemsAsync()
+  {
+    var all = new List<ItemDto>();
+    for (var page = 1; page <= MaxListPages; page++)
+    {
+      var found = await Api.ListItemsAsync(null, false, page, ListPageSize);
+      all.AddRange(found.Items);
+      if (page * ListPageSize >= found.Total) break;
+    }
+    return all;
+  }
+
+  private async Task ListAsync()
+  {
+    var page = await Api.ListQuotationsAsync(_company, _filterStatus, null, _skip, PageSize);
+    (_items, _total) = ([.. page.Items], page.Total);
+  }
+
+  private async Task ChooseCompanyAsync(ChangeEventArgs e)
+  {
+    _company = e.Value?.ToString() ?? "";
+    (_items, _total, _skip) = ([], 0, 0);
+    Close();
+    await LoadAsync();
+  }
+
+  private Task FilterStatusAsync(ChangeEventArgs e)
+  {
+    _filterStatus = Enum.TryParse<QuotationStatus>(e.Value?.ToString(), out var status) ? status : null;
+    _skip = 0;
+    return RunAsync(ListAsync);
+  }
+
+  private Task PageAsync(int by)
+  {
+    _skip = Math.Max(0, _skip + by);
+    return RunAsync(ListAsync);
+  }
+
+  private void StartNew() => Show(null);
+
+  private Task OpenAsync(int id) => RunAsync(async () => Show(await Api.GetQuotationAsync(_company, id)));
+
+  private void Close() => (_open, _quotation) = (false, null);
+
+  /// <summary>Puts a quotation, or a new one, on the page.</summary>
+  private void Show(QuotationDto? quotation)
+  {
+    (_quotation, _open) = (quotation, true);
+    (_confirmDelete, _confirmDecline) = (false, false);
+    _customer = quotation?.CustomerCode ?? "";
+    _priceList = quotation?.PriceListCode ?? "";
+    _date = quotation?.QuotationDate ?? DateOnly.FromDateTime(DateTime.Today);
+    _validUntil = quotation?.ValidUntil ?? _date.AddDays(30);
+    _reference = quotation?.Reference ?? "";
+    _notes = quotation?.Notes ?? "";
+    _rows = quotation is null ? [] : [.. quotation.Lines.Select(Row)];
+    _lists = new Dictionary<string, IReadOnlyList<DocumentListItem>>
+    {
+      ["items"] = [.. _stocked.Where(i => i.IsActive || (quotation?.Lines.Any(l => l.ItemCode == i.Code) ?? false)).Select(i => new DocumentListItem(i.Code, Name(i.NameEn, i.NameAr)))]
+    };
+    _key++;
+  }
+
+  private static DocumentLine Row(QuotationLineDto l) =>
+    new DocumentLine { Id = l.LineNumber.ToString(CultureInfo.InvariantCulture) }
+      .With("item", l.ItemCode)
+      .With("description", l.Description)
+      .With("quantity", l.Quantity.ToString("0.####", CultureInfo.InvariantCulture))
+      .With("price", l.UnitPrice.ToString("0.######", CultureInfo.InvariantCulture))
+      .With("reason", l.OverrideReason)
+      .With("listPrice", l.ListPrice?.ToString("0.######", CultureInfo.InvariantCulture))
+      .With("total", l.Total.ToString("0.##", CultureInfo.InvariantCulture));
+
+  /// <summary>The whole list of lines is sent; a quotation's lines are numbered again each time.</summary>
+  private static List<SalesLineInput> ToInput(IEnumerable<DocumentLine> rows) =>
+  [
+    .. rows.Select(r => new SalesLineInput
+    {
+      Item = r.Text("item"),
+      Description = r.Text("description").Length == 0 ? null : r.Text("description"),
+      Quantity = r.Decimal("quantity") ?? 0,
+      UnitPrice = r.Decimal("price"),
+      OverrideReason = r.Text("reason").Length == 0 ? null : r.Text("reason")
+    })
+  ];
+
+  private QuotationEdit Edit(IEnumerable<DocumentLine> rows) => new()
+  {
+    Customer = _customer, PriceList = _priceList.Length == 0 ? null : _priceList, QuotationDate = _date, ValidUntil = _validUntil, Reference = _reference, Notes = _notes,
+    Lines = ToInput(rows)
+  };
+
+  private async Task SaveRowsAsync(IReadOnlyList<DocumentLine> rows)
+  {
+    var body = Edit(rows);
+    Show(_quotation is null
+      ? await Api.CreateQuotationAsync(_company, body)
+      : await Api.UpdateQuotationAsync(_company, _quotation.Id, _quotation.Version, body));
+  }
+
+  /// <summary>Ctrl+S or the grid's own Save.</summary>
+  private async Task SaveFromGridAsync(DocumentLines lines)
+  {
+    var saved = await RunAsync(() => SaveRowsAsync(lines.Rows), then: ListAsync, toast: false);
+    if (_grid is null) return;
+    if (saved) await _grid.MarkSavedAsync();
+    else await _grid.ShowMessageAsync(Error ?? "");
+  }
+
+  private async Task<bool> SaveCurrentAsync()
+  {
+    if (_grid is null) return false;
+    var rows = await _grid.GetRowsAsync();
+    return await RunAsync(() => SaveRowsAsync(rows), then: ListAsync);
+  }
+
+  private async Task SaveButtonAsync()
+  {
+    if (await SaveCurrentAsync()) await MudTail.ToastAsync(L["Saved."], "success");
+  }
+
+  private async Task SendAsync()
+  {
+    if (!await SaveCurrentAsync() || _quotation is not { } quotation) return;
+    await RunAsync(async () =>
+    {
+      Show(await Api.SendQuotationAsync(_company, quotation.Id, new QuotationVersion { Version = quotation.Version }));
+      await MudTail.ToastAsync(L["Sent as {0}.", _quotation?.Number ?? ""], "success");
+    }, then: ListAsync);
+  }
+
+  private async Task DeleteAsync()
+  {
+    if (_quotation is not { Number: null } quotation) return;
+    if (!_confirmDelete) { _confirmDelete = true; return; }
+    await RunAsync(async () =>
+    {
+      await Api.DeleteQuotationAsync(_company, quotation.Id, quotation.Version);
+      Close();
+    }, then: ListAsync);
+  }
+
+  private Task ReopenAsync() => _quotation is { } q
+    ? RunAsync(async () => Show(await Api.ReopenQuotationAsync(_company, q.Id, new QuotationVersion { Version = q.Version })), then: ListAsync)
+    : Task.CompletedTask;
+
+  private Task AcceptAsync() => _quotation is { } q
+    ? RunAsync(async () => Show(await Api.AcceptQuotationAsync(_company, q.Id, new QuotationVersion { Version = q.Version })), then: ListAsync)
+    : Task.CompletedTask;
+
+  private async Task DeclineAsync()
+  {
+    if (_quotation is not { } q) return;
+    if (!_confirmDecline) { _confirmDecline = true; return; }
+    await RunAsync(async () => Show(await Api.DeclineQuotationAsync(_company, q.Id, new QuotationVersion { Version = q.Version })), then: ListAsync);
+  }
+
+  /// <summary>Makes the sales order and opens the Sales orders page on it.</summary>
+  private Task ConvertAsync() => _quotation is { } q
+    ? RunAsync(async () =>
+    {
+      var order = await Api.ConvertQuotationAsync(_company, q.Id, new QuotationVersion { Version = q.Version });
+      await MudTail.ToastAsync(L["Made a draft sales order."], "success");
+      Nav.NavigateTo($"erp-sales/orders?open={order.Id}");
+    }, then: ListAsync)
+    : Task.CompletedTask;
+}

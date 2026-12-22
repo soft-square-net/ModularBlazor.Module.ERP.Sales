@@ -1,0 +1,311 @@
+@page "/erp-sales/price-lists"
+@inherits SalesPageBase
+@using System.Globalization
+@using System.Net.Http.Json
+
+@* A company's price lists and the list each customer buys by. The lines of a list are MudTail's document lines grid (an item,
+   its price from a quantity, between two optional dates); the lists and the customers' assignments are plain tables and
+   selects: MudTail has no component for them. *@
+
+<PageHeader Title="@L["Price lists"]" />
+
+<div class="mud-container iv-page">
+  <header class="iv-header">
+    <label class="iv-field">@L["Company"]
+      <select id="iv-company" class="mud-input-slot" value="@_company" @onchange="ChooseCompanyAsync" disabled="@Busy">
+        @foreach (var c in _companies)
+        {
+          <option value="@c.Code">@($"{c.Code} - {Name(c.NameEn, c.NameAr)}")</option>
+        }
+      </select>
+    </label>
+    @if (_loaded && _company.Length > 0)
+    {
+      <button type="button" id="iv-new-list" class="mud-button-root mud-button-filled mud-button-primary mud-button-medium" @onclick="StartNew" disabled="@Busy">@L["New price list"]</button>
+    }
+  </header>
+
+  @if (Error is not null)
+  {
+    <p class="mud-typography mud-typography-body2 iv-error" role="alert">@Error</p>
+  }
+
+  @if (_loaded && _companies.Count == 0)
+  {
+    <p class="mud-typography mud-typography-body2">@L["Add a company in Master data first."]</p>
+  }
+
+  @if (_open)
+  {
+    <section class="mud-paper mud-elevation-2 iv-card" data-list="@(_list?.Code ?? "")">
+      <h2 class="mud-typography mud-typography-h6">@(_list is null ? L["New price list"] : _list.Code)</h2>
+      <div class="iv-entry-head">
+        <label class="iv-field">@L["Code"]<input id="iv-code" class="mud-input-slot" maxlength="20" @bind="_code" disabled="@(_list is not null)" /></label>
+        <label class="iv-field">@L["Name (English)"]<input id="iv-name-en" class="mud-input-slot" maxlength="200" @bind="_nameEn" /></label>
+        <label class="iv-field">@L["Name (Arabic)"]<input id="iv-name-ar" class="mud-input-slot" dir="rtl" maxlength="200" @bind="_nameAr" /></label>
+        <label class="iv-field iv-check"><input id="iv-default" type="checkbox" @bind="_isDefault" /> @L["The default list (for customers with none of their own)"]</label>
+        @if (_list is not null)
+        {
+          <label class="iv-field iv-check"><input id="iv-active" type="checkbox" @bind="_isActive" /> @L["Active"]</label>
+        }
+      </div>
+
+      <MudTailLinesGrid @key="_key" @ref="_grid" Columns="Columns" Lists="_lists" Rows="_rows" Decimals="6"
+                        ReadOnly="false" Posting="false" OnSave="SaveFromGridAsync" />
+      <p class="mud-typography mud-typography-caption iv-muted">@L["A price applies from its minimum quantity (empty: any), between its two dates (empty: always). Dates are written yyyy-mm-dd. The company's currency is used."]</p>
+
+      <div class="iv-row-actions">
+        <button type="button" id="iv-save" class="mud-button-root mud-button-filled mud-button-primary mud-button-medium" @onclick="SaveButtonAsync" disabled="@Busy">@L["Save"]</button>
+        <button type="button" id="iv-close" class="mud-button-root mud-button-text mud-button-surface mud-button-medium" @onclick="Close">@L["Close"]</button>
+      </div>
+    </section>
+  }
+
+  @if (_loaded && _company.Length > 0)
+  {
+    <section class="mud-paper mud-elevation-1 iv-card">
+      @if (_lists2.Count == 0)
+      {
+        <p class="mud-typography mud-typography-body1">@L["No price lists yet."]</p>
+      }
+      else
+      {
+        <table class="iv-table">
+          <thead><tr><th>@L["Code"]</th><th>@L["Name"]</th><th>@L["Currency"]</th><th>@L["Prices"]</th><th>@L["Status"]</th></tr></thead>
+          <tbody>
+            @foreach (var p in _lists2)
+            {
+              <tr data-list-row="@p.Code" class="@(p.IsActive ? "" : "iv-inactive")">
+                <td><button type="button" class="mud-button-root mud-button-text mud-button-primary mud-button-small iv-open-list" @onclick="() => OpenAsync(p.Code)" disabled="@Busy"><bdi dir="ltr">@p.Code</bdi></button></td>
+                <td>@Name(p.NameEn, p.NameAr)</td>
+                <td><bdi dir="ltr">@p.Currency</bdi></td>
+                <td><bdi dir="ltr">@p.LineCount</bdi></td>
+                <td class="iv-muted">@(p.IsDefault ? L["Default"] : p.IsActive ? L["Active"] : L["Inactive"])</td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      }
+    </section>
+
+    <section class="mud-paper mud-elevation-1 iv-card">
+      <h2 class="mud-typography mud-typography-h6">@L["Customers' price lists"]</h2>
+      <div class="iv-entry-head">
+        <label class="iv-field">@L["Customer"]
+          <select id="iv-customer" class="mud-input-slot" value="@_customer" @onchange="e => _customer = e.Value?.ToString() ?? string.Empty">
+            <option value="">@L["Choose a customer"]</option>
+            @foreach (var c in _customers.Where(c => c.IsActive))
+            {
+              <option value="@c.Code">@($"{c.Code} - {Name(c.NameEn, c.NameAr)}")</option>
+            }
+          </select>
+        </label>
+        <label class="iv-field">@L["Price list"]
+          <select id="iv-assign-list" class="mud-input-slot" value="@_assignList" @onchange="e => _assignList = e.Value?.ToString() ?? string.Empty">
+            <option value="">@L["Choose a price list"]</option>
+            @foreach (var p in _lists2.Where(p => p.IsActive))
+            {
+              <option value="@p.Code">@($"{p.Code} - {Name(p.NameEn, p.NameAr)}")</option>
+            }
+          </select>
+        </label>
+        <button type="button" id="iv-assign" class="mud-button-root mud-button-filled mud-button-primary mud-button-medium" @onclick="AssignAsync" disabled="@(Busy || _customer.Length == 0 || _assignList.Length == 0)">@L["Set"]</button>
+      </div>
+      @if (_assigned.Count == 0)
+      {
+        <p class="mud-typography mud-typography-body2">@L["No customer has a list of their own."]</p>
+      }
+      else
+      {
+        <table class="iv-table">
+          <thead><tr><th>@L["Customer"]</th><th>@L["Price list"]</th><th></th></tr></thead>
+          <tbody>
+            @foreach (var a in _assigned)
+            {
+              <tr data-customer-row="@a.CustomerCode">
+                <td><bdi dir="ltr">@a.CustomerCode</bdi></td>
+                <td><bdi dir="ltr">@a.PriceListCode</bdi></td>
+                <td><button type="button" class="mud-button-root mud-button-text mud-button-error mud-button-small iv-remove-assignment" @onclick="() => RemoveAsync(a)" disabled="@Busy">@L["Remove"]</button></td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      }
+    </section>
+  }
+</div>
+
+@code {
+  private sealed record Company(string Code, string NameEn, string NameAr);
+
+  private const int ListPageSize = 100;
+  private const int MaxListPages = 10;
+
+  private List<Company> _companies = [];
+  private List<CustomerDto> _customers = [];
+  private List<ItemDto> _stocked = [];
+  private List<PriceListSummaryDto> _lists2 = [];
+  private List<CustomerPriceListDto> _assigned = [];
+  private string _company = "";
+  private bool _loaded;
+
+  private bool _open;
+  private PriceListDto? _list;
+  private string _code = "", _nameEn = "", _nameAr = "";
+  private bool _isDefault, _isActive = true;
+  private IReadOnlyList<DocumentLine> _rows = [];
+  private IReadOnlyDictionary<string, IReadOnlyList<DocumentListItem>> _lists = new Dictionary<string, IReadOnlyList<DocumentListItem>>();
+  private MudTailLinesGrid? _grid;
+  private int _key;
+  private string _customer = "", _assignList = "";
+
+  private IReadOnlyList<DocumentColumn> Columns =>
+  [
+    new() { Key = "item", Title = L["Item"], Type = DocumentColumnType.Code, List = "items", ShowName = true, Required = true },
+    new() { Key = "price", Title = L["Price of one unit"], Type = DocumentColumnType.Number, Decimals = 6, Required = true },
+    new() { Key = "min", Title = L["From quantity"], Type = DocumentColumnType.Number, Decimals = 4 },
+    new() { Key = "from", Title = L["Valid from"], Type = DocumentColumnType.Text },
+    new() { Key = "to", Title = L["Valid to"], Type = DocumentColumnType.Text },
+  ];
+
+  protected override async Task OnAfterRenderAsync(bool firstRender)
+  {
+    if (!firstRender) return;
+    await RunAsync(async () =>
+    {
+      _companies = await HttpClients.CreateClient(HttpClientNames.WebApi).GetFromJsonAsync<List<Company>>("api/erp-masterdata/companies") ?? [];
+      _company = _companies.FirstOrDefault()?.Code ?? "";
+    });
+    await LoadAsync();
+  }
+
+  private async Task LoadAsync()
+  {
+    if (_company.Length > 0)
+    {
+      await RunAsync(async () =>
+      {
+        _customers = await LoadCustomersAsync();
+        _stocked = await LoadItemsAsync();
+        await ListAsync();
+      });
+    }
+    _loaded = true;
+    StateHasChanged();
+  }
+
+  private async Task<List<CustomerDto>> LoadCustomersAsync()
+  {
+    var all = new List<CustomerDto>();
+    for (var page = 1; page <= MaxListPages; page++)
+    {
+      var found = await Api.ListCustomersAsync(null, page, ListPageSize);
+      all.AddRange(found.Items);
+      if (page * ListPageSize >= found.Total) break;
+    }
+    return all;
+  }
+
+  private async Task<List<ItemDto>> LoadItemsAsync()
+  {
+    var all = new List<ItemDto>();
+    for (var page = 1; page <= MaxListPages; page++)
+    {
+      var found = await Api.ListItemsAsync(null, false, page, ListPageSize);
+      all.AddRange(found.Items);
+      if (page * ListPageSize >= found.Total) break;
+    }
+    return all;
+  }
+
+  private async Task ListAsync()
+  {
+    _lists2 = [.. await Api.ListPriceListsAsync(_company)];
+    _assigned = [.. await Api.ListCustomerPriceListsAsync(_company)];
+  }
+
+  private async Task ChooseCompanyAsync(ChangeEventArgs e)
+  {
+    _company = e.Value?.ToString() ?? "";
+    (_lists2, _assigned) = ([], []);
+    Close();
+    await LoadAsync();
+  }
+
+  private void StartNew() => Show(null);
+
+  private Task OpenAsync(string code) => RunAsync(async () => Show(await Api.GetPriceListAsync(_company, code)));
+
+  private void Close() => (_open, _list) = (false, null);
+
+  private void Show(PriceListDto? list)
+  {
+    (_list, _open) = (list, true);
+    (_code, _nameEn, _nameAr) = (list?.Code ?? "", list?.NameEn ?? "", list?.NameAr ?? "");
+    (_isDefault, _isActive) = (list?.IsDefault ?? false, list?.IsActive ?? true);
+    _rows = list is null ? [] : [.. list.Lines.Select(Row)];
+    _lists = new Dictionary<string, IReadOnlyList<DocumentListItem>>
+    {
+      ["items"] = [.. _stocked.Where(i => i.IsActive || (list?.Lines.Any(l => l.ItemCode == i.Code) ?? false)).Select(i => new DocumentListItem(i.Code, Name(i.NameEn, i.NameAr)))]
+    };
+    _key++;
+  }
+
+  private static DocumentLine Row(PriceLineDto l) =>
+    new DocumentLine { Id = Guid.NewGuid().ToString("N") }
+      .With("item", l.ItemCode)
+      .With("price", l.Price.ToString("0.######", CultureInfo.InvariantCulture))
+      .With("min", l.MinQuantity.ToString("0.####", CultureInfo.InvariantCulture))
+      .With("from", l.ValidFrom?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture))
+      .With("to", l.ValidTo?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
+
+  private static DateOnly? Date(string text, string what) =>
+    text.Length == 0 ? null
+      : DateOnly.TryParseExact(text, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var d) ? d
+      : throw new InvalidOperationException($"{what}: write the date as yyyy-mm-dd.");
+
+  private static List<PriceLineInput> ToInput(IEnumerable<DocumentLine> rows) =>
+  [
+    .. rows.Select(r => new PriceLineInput
+    {
+      Item = r.Text("item"),
+      Price = r.Decimal("price") ?? 0,
+      MinQuantity = r.Decimal("min") ?? 0,
+      ValidFrom = Date(r.Text("from"), r.Text("item")),
+      ValidTo = Date(r.Text("to"), r.Text("item"))
+    })
+  ];
+
+  private async Task SaveRowsAsync(IReadOnlyList<DocumentLine> rows)
+  {
+    var lines = ToInput(rows);
+    Show(_list is null
+      ? await Api.CreatePriceListAsync(_company, new PriceListCreate { Code = _code, NameEn = _nameEn, NameAr = _nameAr, IsDefault = _isDefault, Lines = lines })
+      : await Api.UpdatePriceListAsync(_company, _list.Code, _list.Version, new PriceListEdit { NameEn = _nameEn, NameAr = _nameAr, IsActive = _isActive, IsDefault = _isDefault, Lines = lines }));
+  }
+
+  private async Task SaveFromGridAsync(DocumentLines lines)
+  {
+    var saved = await RunAsync(() => SaveRowsAsync(lines.Rows), then: ListAsync, toast: false);
+    if (_grid is null) return;
+    if (saved) await _grid.MarkSavedAsync();
+    else await _grid.ShowMessageAsync(Error ?? "");
+  }
+
+  private async Task SaveButtonAsync()
+  {
+    if (_grid is null) return;
+    var rows = await _grid.GetRowsAsync();
+    if (await RunAsync(() => SaveRowsAsync(rows), then: ListAsync)) await MudTail.ToastAsync(L["Saved."], "success");
+  }
+
+  private Task AssignAsync() => RunAsync(async () =>
+  {
+    var current = _assigned.FirstOrDefault(a => a.CustomerCode == _customer);
+    await Api.SetCustomerPriceListAsync(_company, _customer, new CustomerListEdit { PriceList = _assignList, Version = current?.Version ?? 0 });
+    (_customer, _assignList) = ("", "");
+  }, then: ListAsync);
+
+  private Task RemoveAsync(CustomerPriceListDto row) =>
+    RunAsync(() => Api.RemoveCustomerPriceListAsync(_company, row.CustomerCode, row.Version), then: ListAsync);
+}
