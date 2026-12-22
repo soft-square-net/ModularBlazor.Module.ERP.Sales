@@ -200,6 +200,20 @@ public sealed class OrderRules
     }
 
     [Fact]
+    public void ACreditNoteTakesInvoicedQuantityBackAndAReturnReopensAnOrderClosedByDelivery()
+    {
+        var order = Approved(Line("PEN", 10, 5m));
+        order.ApplyDelivery("ISS-1", [Out(1, "PEN", 10)]);
+        order.Status.ShouldBe(OrderStatus.Closed);
+        order.ApplyInvoice("INV-1", [new SalesOrder.InvoicedLine(1, 10)]);
+
+        order.ApplyInvoice("CN-1", [new SalesOrder.InvoicedLine(1, -4)]).ShouldBeTrue();
+        order.ApplyDelivery("RET-1", [Out(1, "PEN", -4)]).ShouldBeTrue(); // a customer return: negative quantities
+
+        (order.Lines[0].InvoicedQuantity, order.Lines[0].DeliveredQuantity, order.Status).ShouldBe((6m, 6m, OrderStatus.Approved));
+    }
+
+    [Fact]
     public void AnApprovedOrderMayStillAddWhatIsNotInvoicedAndAClosedOneWhatWasDeliveredAndNotInvoiced()
     {
         var order = Approved(Line("PEN", 10, 5m), Line("INK", 4, 2m)); // 50 + 8
