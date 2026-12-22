@@ -204,8 +204,8 @@ public sealed class ApproveOrderHandler(
         var user = access.UserId ?? "";
         var own = await limits.FirstOrDefaultAsync(new ApprovalLimitOfUserSpec(company, user), ct);
         var limit = own is not null ? own.Limit : (await settings.FirstOrDefaultAsync(new SalesSettingsSpec(company), ct))?.DefaultApprovalLimit;
-        var approved = await OrderChange.RunAsync(orders, events, company, command.Id, command.Version, o => o.Approve(user, limit, clock.GetUtcNow()), ct);
-        if (approved.IsSuccess) await CrmOrderFollow.PublishIfFromCrmAsync(quotations, events, approved.Value, ct);
+        var approved = await OrderChange.RunAsync(orders, events, company, command.Id, command.Version, o => o.Approve(user, limit, clock.GetUtcNow()), ct,
+            (o, token) => CrmOrderFollow.PublishIfFromCrmAsync(quotations, events, o, token));
         return approved;
     }
 }
@@ -243,7 +243,8 @@ public sealed class CloseOrderHandler(IRepository<SalesOrder> orders, IIntegrati
 internal static class OrderChange
 {
     public static async ValueTask<Result<OrderDto>> RunAsync(
-        IRepository<SalesOrder> orders, IIntegrationEvents events, string company, int id, int version, Action<SalesOrder> change, CancellationToken ct)
+        IRepository<SalesOrder> orders, IIntegrationEvents events, string company, int id, int version, Action<SalesOrder> change, CancellationToken ct,
+        Func<SalesOrder, CancellationToken, Task>? beforeSave = null)
     {
         if (await orders.FirstOrDefaultAsync(new SalesOrderSpec(company.Trim().ToUpperInvariant(), id), ct) is not { } order)
             return Result<OrderDto>.NotFound("There is no such order.");
@@ -251,6 +252,8 @@ internal static class OrderChange
 
         change(order);
         OrderEvents.Publish(events, order);
+        // Events are written with the save below (the repository saves on update): anything to publish must be published before it.
+        if (beforeSave is not null) await beforeSave(order, ct);
         await orders.UpdateAsync(order, ct);
         return OrderDto.From(order);
     }

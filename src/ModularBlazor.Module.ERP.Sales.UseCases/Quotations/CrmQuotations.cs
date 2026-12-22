@@ -97,7 +97,7 @@ public sealed class QuotationRequestedHandler(
 /// <summary>Tells CRM that the order made from one of its quotations was approved: the deal is won.</summary>
 internal static class CrmOrderFollow
 {
-    public static async Task PublishIfFromCrmAsync(IReadRepository<Quotation> quotations, IIntegrationEvents events, OrderDto order, CancellationToken ct)
+    public static async Task PublishIfFromCrmAsync(IReadRepository<Quotation> quotations, IIntegrationEvents events, SalesOrder order, CancellationToken ct)
     {
         if (order.Status != OrderStatus.Approved || order.QuotationNumber is null) return;
         if (await quotations.FirstOrDefaultAsync(new QuotationByNumberSpec(order.CompanyCode, order.QuotationNumber), ct) is not { } q || CrmReference.KeyOf(q.Reference) is not { } key) return;
