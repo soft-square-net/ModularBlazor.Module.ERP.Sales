@@ -129,6 +129,18 @@ Customers are MasterData parties and items are MasterData items; Sales keeps a c
 installed is asked of MasterData when it is first used**; an item arrives with its next change, or at once when someone
 with `erp-sales.items.sync` calls `POST /items/sync`.
 
+## Sending the events again (replay)
+
+A module that joins later (Reporting) has never heard of the orders approved before it subscribed, and the past events
+cannot be read back: the platform deletes sent outbox rows after a week. `POST /replay/{company}` (permission
+`erp-sales.replay`, not given to someone acting as another user) sends `erp-sales.order-changed.v1` again for every order
+that has a number, in any status, built from the order as it is now by the same code that builds it when an order changes.
+A draft that was never submitted has no number, was never news, and is not sent. It goes by page: `?after=` (the last order
+id of the previous page, 0 to start) and `?take=` (default 1000, at most 5000); the answer is `{ orders, next }`, and `next`
+goes in `after` until it is null. Sending twice is safe: every module that keeps a copy of an order takes only a newer
+version, so an order it holds at this version changes nothing and one it never heard of is added. Nothing but the outbox is
+written; orders do not change. Invoices and credit notes are Finance's events, not Sales': they need a replay of Finance's own.
+
 ## The API (under `/api/erp-sales`)
 
 | Route | Permission |
@@ -147,6 +159,7 @@ with `erp-sales.items.sync` calls `POST /items/sync`.
 | `PUT /settings/{company}`, `PUT` and `DELETE /settings/{company}/limits/{user}` | `erp-sales.settings.write` |
 | `GET /items?search=&stockableOnly=&page=&pageSize=` | `erp-sales.items.read` |
 | `POST /items/sync` | `erp-sales.items.sync` |
+| `POST /replay/{company}?after=&take=` (send the orders' events again) | `erp-sales.replay` |
 
 It publishes `erp-sales.order-changed.v1` (its lines carry the delivered and invoiced quantities) and `.settings-changed.v1`. It handles
 `erp-masterdata.company-changed.v1`, `.item-changed.v1`, `.party-changed.v1`, `erp-inventory.order-delivery.v1` and `erp-finance.order-invoiced.v1`.

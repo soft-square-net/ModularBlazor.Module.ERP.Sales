@@ -6,6 +6,12 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\ModularBlazor.Module.ERP.Sales.Core\ModularBlazor.Module.ERP.Sales.Core.csproj" />
     <ProjectReference Include="..\..\src\ModularBlazor.Module.ERP.Sales.UseCases\ModularBlazor.Module.ERP.Sales.UseCases.csproj" />
+    <!-- Only to look at the endpoints' metadata (which permission each one asks for). -->
+    <ProjectReference Include="..\..\src\ModularBlazor.Module.ERP.Sales.Web\ModularBlazor.Module.ERP.Sales.Web.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
   </ItemGroup>
 
 </Project>

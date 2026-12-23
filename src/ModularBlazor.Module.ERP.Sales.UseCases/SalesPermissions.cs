@@ -13,6 +13,7 @@ public static class SalesPermissions
     public const string SettingsWrite = "erp-sales.settings.write";
     public const string ItemsRead = "erp-sales.items.read";
     public const string ItemsSync = "erp-sales.items.sync";
+    public const string Replay = "erp-sales.replay";
 
     public static IReadOnlyList<PermissionDefinition> All { get; } =
     [
@@ -26,6 +27,7 @@ public static class SalesPermissions
         new(SettingsRead, "View a company's sales settings and approval limits"),
         new(SettingsWrite, "Change a company's sales settings and approval limits") { BlockedWhileActing = true },
         new(ItemsRead, "View the items orders are written for"),
-        new(ItemsSync, "Bring in the items MasterData made before Sales was installed")
+        new(ItemsSync, "Bring in the items MasterData made before Sales was installed"),
+        new(Replay, "Send the events of existing orders again, to bring a module that joined later up to date") { BlockedWhileActing = true }
     ];
 }

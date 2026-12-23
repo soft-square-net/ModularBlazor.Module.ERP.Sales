@@ -453,6 +453,13 @@ public sealed class SalesOrderPageSpec : Specification<SalesOrder>
             .OrderByDescending(o => o.OrderDate).ThenByDescending(o => o.Id).Skip(skip).Take(take).AsNoTracking();
 }
 
+/// <summary>A company's orders that have a number (the ones other modules were told about) with an id above <paramref name="afterId"/>, oldest first: a page of a replay.</summary>
+public sealed class NumberedOrdersAfterSpec : Specification<SalesOrder>
+{
+    public NumberedOrdersAfterSpec(string companyCode, int afterId, int take) =>
+        Query.Where(o => o.CompanyCode == companyCode && o.Number != null && o.Id > afterId).OrderBy(o => o.Id).Take(take).AsNoTracking();
+}
+
 public sealed class SalesOrderCountSpec : Specification<SalesOrder>
 {
     public SalesOrderCountSpec(string companyCode, OrderStatus? status, string? customer) =>

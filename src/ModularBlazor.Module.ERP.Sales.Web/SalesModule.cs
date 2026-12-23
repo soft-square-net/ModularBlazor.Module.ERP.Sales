@@ -7,7 +7,7 @@ namespace ModularBlazor.Module.ERP.Sales.Web;
 
 public sealed class SalesModule : IRuntimeModule
 {
-    public ModuleManifest Manifest { get; } = new("erp-sales", "Sales", "0.1.0", "erp-sales")
+    public ModuleManifest Manifest { get; } = new("erp-sales", "Sales", "0.2.0", "erp-sales")
     {
         Description = "ERP sales: sales orders to customers with an approval limit per user, revisions, and the status as goods arrive.",
         DefaultSettings = new Dictionary<string, string?> { ["Sales:ApiBaseUrl"] = "" },

@@ -3,7 +3,7 @@
   "info": {
     "title": "Sales",
     "description": "ERP sales: sales orders to customers with an approval limit per user, revisions, and the status as goods arrive.",
-    "version": "0.1.0"
+    "version": "0.2.0"
   },
   "servers": [
     {
@@ -1526,6 +1526,54 @@
         }
       }
     },
+    "/api/erp-sales/replay/{company}": {
+      "post": {
+        "tags": [
+          "Sales"
+        ],
+        "operationId": "Sales_ReplayEvents",
+        "parameters": [
+          {
+            "name": "company",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "default": 0
+            }
+          },
+          {
+            "name": "take",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "default": 1000
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReplayEventsResult"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/erp-sales/items": {
       "get": {
         "tags": [
@@ -2677,6 +2725,26 @@
         "properties": {
           "version": {
             "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "ReplayEventsResult": {
+        "required": [
+          "orders",
+          "next"
+        ],
+        "type": "object",
+        "properties": {
+          "orders": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "next": {
+            "type": [
+              "null",
+              "integer"
+            ],
             "format": "int32"
           }
         }

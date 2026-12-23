@@ -14,6 +14,7 @@ public sealed class SalesRoutes : ICarterModule
         PriceListEndpoints.Map(app.MapGroup("/price-lists").WithTags("Sales").AddEndpointFilter<SalesProblemsFilter>());
         CustomerEndpoints.Map(app.MapGroup("/customers").WithTags("Sales").AddEndpointFilter<SalesProblemsFilter>());
         SettingsEndpoints.Map(app.MapGroup("/settings").WithTags("Sales").AddEndpointFilter<SalesProblemsFilter>());
+        ReplayEndpoints.Map(app.MapGroup("/replay").WithTags("Sales").AddEndpointFilter<SalesProblemsFilter>());
         ItemEndpoints.Map(app.MapGroup("/items").WithTags("Sales").AddEndpointFilter<SalesProblemsFilter>());
     }
 }
